@@ -6,3 +6,5 @@ dist/
 .DS_Store
 .vite/
 scripts/.tmp-*
+scripts/.tmp-*
+build/icon.icns

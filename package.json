@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "dist:mac": "electron-vite build && electron-builder --mac --dir",
     "dist:mac-dmg": "electron-vite build && electron-builder --mac dmg",
+    "dist:open": "npm run dist:mac && open \"release/mac-arm64/阅读进度记录.app\"",
+    "icon": "swiftc -O -o /tmp/makeicon scripts/MakeIcon.swift && /tmp/makeicon build/icon.png",
     "test:parser": "esbuild scripts/test-parser.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-parser.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-parser.cjs",
     "test:e2e": "esbuild scripts/test-e2e.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-e2e.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-e2e.cjs",
     "capture": "esbuild scripts/capture-ui.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-capture.cjs --external:electron --external:pdfjs-dist && electron scripts/.tmp-capture.cjs"

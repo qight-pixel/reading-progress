@@ -43,6 +43,27 @@ npm run dist:mac       # 只生成 .app 目录（更快）
 
 产物在 `release/` 目录。
 
+> **注意**：`dist:mac` 只产出 `.app` 目录，不会自动打开应用。
+> 跑完命令后手动双击 `release/mac-arm64/阅读进度记录.app`，或者用：
+> ```bash
+> open "release/mac-arm64/阅读进度记录.app"
+> ```
+>
+> 如果想让它出现在「应用程序」里：
+> ```bash
+> cp -R "release/mac-arm64/阅读进度记录.app" /Applications/
+> ```
+>
+> 打包过程需要联网下载 Electron 运行时（约 100MB），首次会比较慢。
+
+### 应用图标
+
+图标由 `scripts/MakeIcon.swift` 生成，改样式后重新生成：
+
+```bash
+swiftc -O -o /tmp/makeicon scripts/MakeIcon.swift && /tmp/makeicon build/icon.png
+```
+
 ## 数据存放位置
 
 ```
