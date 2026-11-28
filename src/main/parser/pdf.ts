@@ -1,0 +1,110 @@
+import { readFile } from 'fs/promises'
+import { basename } from 'path'
+import type { Chapter, ParsedMeta } from '../../shared/types'
+import { renderPdfCover } from './pdf-cover'
+
+/** pdfjs-dist 在 Node 下需要一些 polyfill */
+async function loadPdfjs(): Promise<any> {
+  const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  return pdfjs
+}
+
+/**
+ * 清理 PDF 大纲标题里的换行、多余空白和不可见控制字符。
+ * 有些 PDF 生成器会在标题末尾写入 0x00 之类的字节。
+ */
+function cleanTitle(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * 解析书签对应的页码。
+ * dest 可能是：
+ *  - 显式数组 [{num,gen}, "XYZ", x, y, zoom]，直接取第 0 项的页引用
+ *  - 命名目标字符串，需要先 getDestination 查表
+ *  - 缺失（无效书签）
+ */
+async function resolveOutlinePage(doc: any, item: any): Promise<number | undefined> {
+  try {
+    let dest = item?.dest
+
+    if (typeof dest === 'string') {
+      // 命名目标
+      dest = await doc.getDestination(dest)
+    }
+
+    if (!Array.isArray(dest) || dest.length === 0) return undefined
+
+    const pageRef = dest[0]
+    if (!pageRef) return undefined
+
+    const index = await doc.getPageIndex(pageRef)
+    return typeof index === 'number' ? index + 1 : undefined
+  } catch {
+    // 单个书签定位失败，跳过页码但保留标题
+    return undefined
+  }
+}
+
+/**
+ * 解析 PDF：总页数、文档信息（标题/作者）、书签大纲（章节）
+ */
+export async function parsePdf(filePath: string): Promise<ParsedMeta> {
+  const data = new Uint8Array(await readFile(filePath))
+  const pdfjs = await loadPdfjs()
+
+  const doc = await pdfjs.getDocument({
+    data,
+    // 禁用不需要的 worker，避免 Node 下找不到 worker 文件
+    disableFontFace: true,
+    isEvalSupported: false,
+    useSystemFonts: false
+  }).promise
+
+  const totalPages = doc.numPages
+
+  // 1) 文档信息
+  let title = ''
+  let author = ''
+  try {
+    const info = await doc.getMetadata()
+    const raw = info?.info ?? {}
+    title = cleanTitle(String(raw?.Title ?? ''))
+    author = cleanTitle(String(raw?.Author ?? ''))
+  } catch {
+    // 元数据读取失败不影响其他信息
+  }
+
+  // 2) 书签大纲 -> 章节
+  const chapters: Chapter[] = []
+  try {
+    const outline = await doc.getOutline()
+    if (outline && outline.length > 0) {
+      for (const item of outline) {
+        const t = cleanTitle(String(item?.title ?? ''))
+        if (!t) continue
+        const page = await resolveOutlinePage(doc, item)
+        chapters.push({ title: t, page })
+      }
+    }
+  } catch {
+    // 无大纲的书，用空数组
+  }
+
+  // 3) 封面：用 macOS 原生 PDFKit 渲染第一页（pdfjs 在 Node 下渲染中文会空白）
+  const cover = await renderPdfCover(filePath)
+
+  await doc.destroy()
+
+  return {
+    format: 'pdf',
+    title: title || basename(filePath, '.pdf'),
+    author,
+    totalPages,
+    chapters,
+    cover
+  }
+}

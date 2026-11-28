@@ -1,0 +1,39 @@
+{
+  "name": "reading-progress",
+  "version": "1.0.0",
+  "description": "本地电子书阅读进度记录工具",
+  "main": "./out/main/index.js",
+  "author": "night",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "dist:mac": "electron-vite build && electron-builder --mac --dir",
+    "dist:mac-dmg": "electron-vite build && electron-builder --mac dmg",
+    "test:parser": "esbuild scripts/test-parser.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-parser.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-parser.cjs",
+    "test:e2e": "esbuild scripts/test-e2e.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-e2e.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-e2e.cjs",
+    "capture": "esbuild scripts/capture-ui.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-capture.cjs --external:electron --external:pdfjs-dist && electron scripts/.tmp-capture.cjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^4.5.1",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.3.0",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^2.3.0",
+    "pdfjs-dist": "^4.9.155",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11"
+  }
+}

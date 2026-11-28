@@ -1,0 +1,58 @@
+import { existsSync } from 'fs'
+import type { ParsedMeta } from '../../shared/types'
+import { formatOf } from '../book'
+import { parsePdf } from './pdf'
+import { parseEpub } from './epub'
+import { extractEpubCover, extractQuickLookCover } from './cover'
+
+/**
+ * 解析书籍元数据（标题/作者/章节/封面）。
+ * 解析失败时逐级降级，保证添加流程永远能完成。
+ */
+export async function parseBook(filePath: string): Promise<ParsedMeta> {
+  const format = formatOf(filePath)
+  if (!format) {
+    throw new Error('仅支持 PDF 和 EPUB 文件')
+  }
+  if (!existsSync(filePath)) {
+    throw new Error(`文件不存在: ${filePath}`)
+  }
+
+  if (format === 'pdf') {
+    try {
+      const meta = await parsePdf(filePath)
+      if (!meta.cover) {
+        meta.cover = await extractQuickLookCover(filePath)
+      }
+      return meta
+    } catch (err) {
+      console.error('[parser] PDF 解析失败:', err)
+      return {
+        format: 'pdf',
+        title: filePath.split('/').pop()?.replace(/\.pdf$/i, '') ?? '未命名',
+        author: '',
+        chapters: [],
+        cover: await extractQuickLookCover(filePath)
+      }
+    }
+  }
+  try {
+    const meta = await parseEpub(filePath)
+    if (!meta.cover) {
+      meta.cover = await extractEpubCover(filePath)
+    }
+    if (!meta.cover) {
+      meta.cover = await extractQuickLookCover(filePath)
+    }
+    return meta
+  } catch (err) {
+    console.error('[parser] EPUB 解析失败:', err)
+    return {
+      format: 'epub',
+      title: filePath.split('/').pop()?.replace(/\.epub$/i, '') ?? '未命名',
+      author: '',
+      chapters: [],
+      cover: await extractQuickLookCover(filePath)
+    }
+  }
+}
