@@ -1,12 +1,71 @@
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import type { AppData } from '../shared/types'
+import type { AppData, Book, Note } from '../shared/types'
+import { migrateProgress } from '../shared/progress'
 
-const DATA_VERSION = 1
+const DATA_VERSION = 4
 
 function emptyData(): AppData {
-  return { version: DATA_VERSION, books: [], tags: [] }
+  return { version: DATA_VERSION, books: [], tags: [], tagOrder: [], notesBookOrder: [] }
+}
+
+/**
+ * 把老笔记补上 chapterIndex 字段。
+ * 早期版本只存了 chapterTitle 快照，没有下标，迁移时置为 -1。
+ */
+function migrateNote(raw: any): Note {
+  return {
+    id: raw?.id,
+    text: raw?.text ?? '',
+    createdAt: raw?.createdAt ?? new Date().toISOString(),
+    updatedAt: raw?.updatedAt ?? raw?.createdAt ?? new Date().toISOString(),
+    chapterIndex: typeof raw?.chapterIndex === 'number' ? raw.chapterIndex : -1,
+    chapterTitle: raw?.chapterTitle
+  }
+}
+
+/**
+ * 把读到的原始数据升级到当前结构。
+ * 老版本没有 percentMode / notes / tagOrder 字段，需要补齐，
+ * 否则渲染层读到 undefined 会崩。
+ */
+function migrate(raw: any): AppData {
+  const base = emptyData()
+  if (!raw || typeof raw !== 'object') return base
+
+  const books: Book[] = Array.isArray(raw.books) ? raw.books : []
+  const migratedBooks = books.map((b: any) => ({
+    ...b,
+    progress: migrateProgress(b?.progress),
+    notes: Array.isArray(b?.notes) ? b.notes.map(migrateNote) : [],
+    tagIds: Array.isArray(b?.tagIds) ? b.tagIds : [],
+    lastNotePosition: b?.lastNotePosition ?? undefined
+  }))
+
+  const tags = Array.isArray(raw.tags) ? raw.tags : []
+  // 老数据没有 tagOrder，按已有顺序生成一份
+  const tagOrder = Array.isArray(raw.tagOrder)
+    ? raw.tagOrder.filter((id: string) => tags.some((t: any) => t.id === id))
+    : tags.map((t: any) => t.id)
+
+  // 把没收录进 tagOrder 的标签补到末尾，避免拖拽排序后新标签丢失
+  for (const t of tags) {
+    if (!tagOrder.includes(t.id)) tagOrder.push(t.id)
+  }
+
+  // 汇总页的书籍顺序。老数据没有就按现有顺序生成一份
+  const notesBookOrder = Array.isArray(raw.notesBookOrder)
+    ? raw.notesBookOrder.filter((id: string) => migratedBooks.some((b: any) => b.id === id))
+    : migratedBooks.map((b: any) => b.id)
+
+  return {
+    version: DATA_VERSION,
+    books: migratedBooks,
+    tags,
+    tagOrder,
+    notesBookOrder
+  }
 }
 
 /** 数据目录：~/Library/Application Support/reading-progress */
@@ -25,9 +84,14 @@ function load(): AppData {
   try {
     const file = dataFile()
     if (existsSync(file)) {
-      const raw = readFileSync(file, 'utf-8')
-      const parsed = JSON.parse(raw) as AppData
-      cache = { ...emptyData(), ...parsed }
+      const raw = JSON.parse(readFileSync(file, 'utf-8'))
+      const migrated = migrate(raw)
+      cache = migrated
+      // 老数据升级后立即写回，避免每次启动都做一遍迁移
+      if (raw?.version !== DATA_VERSION) {
+        persist()
+        console.log(`[store] 数据已升级到 v${DATA_VERSION}`)
+      }
       return cache
     }
   } catch (err) {

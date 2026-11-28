@@ -185,7 +185,6 @@ export async function parseEpub(filePath: string): Promise<ParsedMeta> {
   }
 
   const spineItems: any[] = opf?.spine?.itemref ?? []
-  const spineCount = spineItems.length
 
   const spineDocs: { href: string; index: number }[] = []
   spineItems.forEach((ref: any, index: number) => {
@@ -250,7 +249,10 @@ export async function parseEpub(filePath: string): Promise<ParsedMeta> {
     format: 'epub',
     title: title || basename(filePath, '.epub'),
     author,
-    totalPages: spineCount || undefined,
+    // EPUB 是流式排版，没有真实页码；
+    // spineCount 只是章节数，不能当页数用（否则自动百分比会算错）。
+    // 总页数留空由用户自填。
+    totalPages: undefined,
     chapters
   }
 }

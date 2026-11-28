@@ -10,6 +10,13 @@ export const app = {
     if (name === 'userData') return join(testDir, 'userData')
     return testDir
   },
+  /** 允许测试指定 userData 路径（用于迁移验证） */
+  setPath: (name: string, target: string) => {
+    if (name === 'userData') {
+      ;(app.getPath as (n: string) => string) = ((n: string) =>
+        n === 'userData' ? target : testDir) as typeof app.getPath
+    }
+  },
   getAppPath: () => testDir,
   on: () => {},
   whenReady: () => Promise.resolve()

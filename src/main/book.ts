@@ -25,6 +25,7 @@ export function createBook(filePath: string, parsed: ParsedMeta): Book {
     },
     progress: {
       percent: 0,
+      percentMode: 'manual',
       chapterIndex: -1,
       page: undefined,
       lastReadAt: undefined,
@@ -32,6 +33,7 @@ export function createBook(filePath: string, parsed: ParsedMeta): Book {
     },
     status: 'want',
     tagIds: [],
+    notes: [],
     cover: parsed.cover,
     addedAt: now,
     updatedAt: now

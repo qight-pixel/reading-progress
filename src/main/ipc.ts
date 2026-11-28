@@ -8,7 +8,8 @@ import { createBook, formatOf } from './book'
 import { parseBook } from './parser'
 import { openWithReader, readerSupports } from './opener'
 import { readCover, removeCover, saveCover } from './covers'
-import type { BookMeta, ProgressRecord, ReadingStatus, Tag } from '../shared/types'
+import { resolvePercent } from '../shared/progress'
+import type { BookMeta, Chapter, Note, NotePosition, ProgressRecord, ReadingStatus, Tag } from '../shared/types'
 import type { ReaderKind } from '../shared/api'
 
 const TAG_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#ff453a', '#bf5af2', '#64d2ff', '#ff375f']
@@ -77,19 +78,28 @@ export function registerIpc(): void {
     return store.mutate((data) => {
       const book = data.books.find((b) => b.id === id)
       if (!book) throw new Error('书籍不存在')
-      const next = { ...book.progress, ...patch }
+
+      const next: ProgressRecord = { ...book.progress, ...patch }
+
       // 百分比夹在 0-100
       next.percent = Math.max(0, Math.min(100, Math.round(next.percent * 10) / 10))
-      // 记录章节标题快照
-      if (next.chapterIndex >= 0 && next.chapterIndex < book.meta.chapters.length) {
+
+      // 记录章节标题快照（自填章节优先）
+      const custom = next.customChapter?.trim()
+      if (custom) {
+        next.chapterTitle = custom
+      } else if (next.chapterIndex >= 0 && next.chapterIndex < book.meta.chapters.length) {
         next.chapterTitle = book.meta.chapters[next.chapterIndex].title
       }
+
+      // 自动模式下用「页码 / 总页数」推算百分比
+      next.percent = resolvePercent(next, book.meta.totalPages)
+
       book.progress = next
       book.updatedAt = new Date().toISOString()
       return withCover(book)
     })
   })
-
   ipcMain.handle('books:updateStatus', (_e, id: string, status: ReadingStatus) => {
     return store.mutate((data) => {
       const book = data.books.find((b) => b.id === id)
@@ -113,6 +123,102 @@ export function registerIpc(): void {
   ipcMain.handle('books:reveal', (_e, id: string) => {
     const book = requireBook(id)
     shell.showItemInFolder(book.filePath)
+  })
+
+  // ---- 读书笔记 ----
+  /** 把位置信息落成笔记上的字段 */
+  function applyLocation(note: Note, loc: NotePosition, chapters: Chapter[]): void {
+    const custom = loc.customChapter?.trim()
+    if (custom) {
+      note.chapterTitle = custom
+      note.chapterIndex = -1
+    } else if (
+      typeof loc.chapterIndex === 'number' &&
+      loc.chapterIndex >= 0 &&
+      loc.chapterIndex < chapters.length
+    ) {
+      note.chapterIndex = loc.chapterIndex
+      note.chapterTitle = chapters[loc.chapterIndex].title
+    } else {
+      note.chapterIndex = -1
+      note.chapterTitle = undefined
+    }
+  }
+
+  ipcMain.handle(
+    'notes:add',
+    (_e, bookId: string, text: string, location?: NotePosition) => {
+      const trimmed = text.trim()
+      if (!trimmed) throw new Error('笔记内容不能为空')
+      return store.mutate((data) => {
+        const book = data.books.find((b) => b.id === bookId)
+        if (!book) throw new Error('书籍不存在')
+        const now = new Date().toISOString()
+        const note: Note = {
+          id: randomUUID(),
+          text: trimmed,
+          createdAt: now,
+          updatedAt: now,
+          chapterIndex: -1,
+          chapterTitle: undefined
+        }
+        // 没传位置时，默认用当前阅读进度
+        const loc: NotePosition = location ?? {
+          chapterIndex: book.progress.chapterIndex,
+          customChapter: book.progress.customChapter
+        }
+        applyLocation(note, loc, book.meta.chapters)
+        book.notes.unshift(note)
+        // 记住这次用的位置，下次写笔记时默认填上
+        book.lastNotePosition = {
+          chapterIndex: loc.chapterIndex ?? -1,
+          customChapter: loc.customChapter?.trim() || undefined
+        }
+        book.updatedAt = now
+        return withCover(book)
+      })
+    }
+  )
+
+  ipcMain.handle(
+    'notes:update',
+    (
+      _e,
+      bookId: string,
+      noteId: string,
+      text: string,
+      location?: NotePosition
+    ) => {
+      const trimmed = text.trim()
+      if (!trimmed) throw new Error('笔记内容不能为空')
+      return store.mutate((data) => {
+        const book = data.books.find((b) => b.id === bookId)
+        if (!book) throw new Error('书籍不存在')
+        const note = book.notes.find((n) => n.id === noteId)
+        if (!note) throw new Error('笔记不存在')
+        note.text = trimmed
+        if (location) {
+          applyLocation(note, location, book.meta.chapters)
+          book.lastNotePosition = {
+            chapterIndex: location.chapterIndex ?? -1,
+            customChapter: location.customChapter?.trim() || undefined
+          }
+        }
+        note.updatedAt = new Date().toISOString()
+        book.updatedAt = note.updatedAt
+        return withCover(book)
+      })
+    }
+  )
+
+  ipcMain.handle('notes:remove', (_e, bookId: string, noteId: string) => {
+    return store.mutate((data) => {
+      const book = data.books.find((b) => b.id === bookId)
+      if (!book) throw new Error('书籍不存在')
+      book.notes = book.notes.filter((n) => n.id !== noteId)
+      book.updatedAt = new Date().toISOString()
+      return withCover(book)
+    })
   })
 
   // ---- 标签 ----
@@ -140,10 +246,40 @@ export function registerIpc(): void {
   ipcMain.handle('tags:remove', (_e, id: string) => {
     store.mutate((data) => {
       data.tags = data.tags.filter((t) => t.id !== id)
+      data.tagOrder = data.tagOrder.filter((tid) => tid !== id)
       // 同时从书籍上摘掉这个标签
       for (const book of data.books) {
         book.tagIds = book.tagIds.filter((tid) => tid !== id)
       }
+    })
+  })
+
+  /** 拖拽排序后保存标签顺序 */
+  ipcMain.handle('tags:reorder', (_e, orderedIds: string[]) => {
+    store.mutate((data) => {
+      const valid = new Set(data.tags.map((t) => t.id))
+      const next = orderedIds.filter((id) => valid.has(id))
+      // 把漏掉的标签补到末尾
+      for (const t of data.tags) {
+        if (!next.includes(t.id)) next.push(t.id)
+      }
+      data.tagOrder = next
+    })
+  })
+
+  /**
+   * 拖拽排序后保存笔记汇总页的书籍顺序。
+   * 只影响汇总页左侧列表，不动主界面的书籍排序。
+   */
+  ipcMain.handle('notes:reorderBooks', (_e, orderedIds: string[]) => {
+    store.mutate((data) => {
+      const valid = new Set(data.books.map((b) => b.id))
+      const next = orderedIds.filter((id) => valid.has(id))
+      // 把漏掉的书补到末尾
+      for (const b of data.books) {
+        if (!next.includes(b.id)) next.push(b.id)
+      }
+      data.notesBookOrder = next
     })
   })
 

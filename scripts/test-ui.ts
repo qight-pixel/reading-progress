@@ -1,0 +1,800 @@
+/**
+ * UI 交互测试（开发用）：
+ * 启动真实 Electron 窗口，模拟点击，验证：
+ *  1. 自填章节能保存并显示
+ *  2. 自动模式下百分比随页码变化，手动模式能覆盖
+ *  3. 笔记能添加 / 编辑 / 删除
+ *  4. 标签能删除，且书籍上的关联被清掉
+ */
+import { app, BrowserWindow } from 'electron'
+import { join } from 'path'
+import { writeFileSync, mkdtempSync } from 'fs'
+import { tmpdir } from 'os'
+import { registerIpc } from '../src/main/ipc'
+
+// 用临时目录隔离测试数据，避免污染真实书架
+app.setPath('userData', mkdtempSync(join(tmpdir(), 'rp-ui-test-')))
+
+let failures = 0
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    console.error('  ✗ 断言失败:', msg)
+    failures++
+  } else {
+    console.log('  ✓', msg)
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+app.whenReady().then(async () => {
+  registerIpc()
+
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 1000,
+    show: true,
+    backgroundColor: '#1c1c1e',
+    webPreferences: {
+      preload: join(__dirname, '../out/preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  // 造一本假书（带 100 页、3 个章节），避免依赖真实文件
+  const { store } = await import('../src/main/store')
+  const now = new Date().toISOString()
+  store.mutate((d) => {
+    d.books.push({
+      id: 'ui-test-book',
+      filePath: '/tmp/fake.pdf',
+      format: 'pdf',
+      meta: {
+        title: '测试之书',
+        author: '测试作者',
+        totalPages: 100,
+        chapters: [
+          { title: '第一章', page: 1 },
+          { title: '第二章', page: 40 },
+          { title: '第三章', page: 80 }
+        ]
+      },
+      progress: {
+        percent: 0,
+        percentMode: 'manual',
+        chapterIndex: -1,
+        page: 1
+      },
+      status: 'reading',
+      tagIds: [],
+      notes: [],
+      addedAt: now,
+      updatedAt: now
+    })
+    d.tags.push({ id: 'ui-tag-1', name: '待删标签', color: '#ff453a' })
+    d.tags.push({ id: 'ui-tag-2', name: '文学', color: '#0a84ff' })
+    d.tags.push({ id: 'ui-tag-3', name: '设计', color: '#30d158' })
+    d.tagOrder = ['ui-tag-1', 'ui-tag-2', 'ui-tag-3']
+    d.books[0].tagIds = ['ui-tag-1']
+
+    // 再造第二本书，用来测汇总页左侧的拖拽排序
+    d.books.push({
+      id: 'ui-test-book-2',
+      filePath: '/tmp/fake2.pdf',
+      format: 'pdf',
+      meta: {
+        title: '第二本书',
+        author: '另一个作者',
+        totalPages: 50,
+        chapters: [{ title: '第一章', page: 1 }]
+      },
+      progress: { percent: 10, percentMode: 'manual', chapterIndex: -1, page: 1 },
+      status: 'reading',
+      tagIds: [],
+      notes: [],
+      addedAt: now,
+      updatedAt: now
+    })
+    d.notesBookOrder = ['ui-test-book', 'ui-test-book-2']
+  })
+
+  await win.loadFile(join(__dirname, '../out/renderer/index.html'))
+  await wait(2000)
+
+  const js = <T>(code: string): Promise<T> =>
+    win.webContents.executeJavaScript(code) as Promise<T>
+
+  // 打开详情
+  await js(`document.querySelector('.book-card').click(); true`)
+  await wait(600)
+  assert(await js(`!!document.querySelector('.detail-panel')`), '详情面板已打开')
+
+  // ---- 进度一直可编辑，改动后才出现保存/取消 ----
+  const noEditBtn = await js<boolean>(`
+    [...document.querySelectorAll('.detail-buttons button')].some(x => x.textContent.includes('编辑进度'))
+  `)
+  assert(!noEditBtn, '没有「编辑进度」按钮了，一开始就能改')
+  const noDirtyBarAtStart = await js<boolean>(`!!document.querySelector('.dirty-bar')`)
+  assert(!noDirtyBarAtStart, '没有改动时不显示保存/取消')
+
+  // ---- 1. 自填章节 ----
+  await js(`
+    (() => {
+      const input = [...document.querySelectorAll('.field')].find(f => f.textContent.includes('自填章节') || f.textContent.includes('当前章节'))?.querySelector('input.input-block');
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '第三章 造形的要素');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  // 改了内容才出现保存/取消
+  const dirtyBarShown = await js<boolean>(`!!document.querySelector('.dirty-bar')`)
+  assert(dirtyBarShown, '改动后出现了「保存 / 取消」')
+  const dirtyHint = await js<string>(`document.querySelector('.dirty-hint')?.innerText ?? ''`)
+  assert(dirtyHint.includes('未保存'), `提示语: ${dirtyHint}`)
+
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  const dirtyGoneAfterSave = await js<boolean>(`!!document.querySelector('.dirty-bar')`)
+  assert(!dirtyGoneAfterSave, '保存后「保存 / 取消」消失了')
+
+  const saved = store.get().books[0]
+  assert(saved.progress.customChapter === '第三章 造形的要素', `自填章节已保存: ${saved.progress.customChapter}`)
+  assert(saved.progress.chapterTitle === '第三章 造形的要素', '章节标题快照同步为自填章节')
+  const displayed = await js<string>(`document.querySelector('.detail-submeta').innerText`)
+  assert(displayed.includes('第三章 造形的要素'), `详情页显示了自填章节: ${displayed}`)
+  const cardChapter = await js<string>(`document.querySelector('.chapter-label')?.innerText ?? ''`)
+  assert(cardChapter.includes('第三章 造形的要素'), `卡片上显示了自填章节: ${cardChapter}`)
+
+  // ---- 2. 自动百分比 ----
+  // 切到自动模式
+  const switched = await js<boolean>(`
+    (() => {
+      const b = [...document.querySelectorAll('.mode-btn')].find(x => x.textContent.includes('自动'));
+      if (!b) return false;
+      b.click();
+      return true;
+    })()
+  `)
+  assert(switched, '已切到自动模式')
+  await wait(200)
+
+  // 改页码为 30 -> 应显示 30%
+  await js(`
+    (() => {
+      const input = document.querySelector('.page-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '30');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  const pctText = await js<string>(`document.querySelector('.percent-row input[type=number]').value`)
+  assert(pctText === '30', `页码 30/100 自动推算为 ${pctText}%`)
+  const hint = await js<string>(`document.querySelector('.page-hint')?.innerText ?? ''`)
+  assert(hint.includes('30'), `页码旁提示: ${hint}`)
+  const sliderDisabled = await js<boolean>(`document.querySelector('.percent-row input[type=range]').disabled`)
+  assert(sliderDisabled, '自动模式下百分比滑块被锁定（防止被误改）')
+
+  // 保存
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  assert(store.get().books[0].progress.percent === 30, `保存后百分比为 ${store.get().books[0].progress.percent}`)
+  assert(store.get().books[0].progress.percentMode === 'auto', '保存后模式为 auto')
+  assert(store.get().books[0].progress.page === 30, '保存后页码为 30')
+
+  // 改页码 -> 百分比自动跟随
+  await js(`
+    (() => {
+      const input = document.querySelector('.page-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '75');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  const pctText2 = await js<string>(`document.querySelector('.percent-row input[type=number]').value`)
+  assert(pctText2 === '75', `页码改到 75，百分比自动跟随为 ${pctText2}%`)
+
+  // ---- 3. 手动模式覆盖 ----
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.mode-btn')].find(x => x.textContent.includes('手动'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(200)
+  const sliderEnabled = await js<boolean>(`!document.querySelector('.percent-row input[type=range]').disabled`)
+  assert(sliderEnabled, '手动模式下百分比滑块可编辑')
+  await js(`
+    (() => {
+      const input = document.querySelector('.percent-row input[type=number]');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '12.5');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  const manual = store.get().books[0].progress
+  assert(manual.percent === 12.5, `手动模式保存了 ${manual.percent}%`)
+  assert(manual.percentMode === 'manual', '保存后模式为 manual')
+  assert(manual.page === 75, '页码保留为 75')
+
+  // ---- 4. 笔记 ----
+  const noteAdded = await js<boolean>(`
+    (() => {
+      const ta = document.querySelector('.note-add textarea');
+      if (!ta) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, '这是一条读书笔记');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  assert(noteAdded, '已输入笔记内容')
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.note-add button')].find(x => x.textContent.includes('添加笔记'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  const notes = store.get().books[0].notes
+  assert(notes.length === 1, `笔记已保存，共 ${notes.length} 条`)
+  assert(notes[0]?.text === '这是一条读书笔记', `笔记内容: ${notes[0]?.text}`)
+  const noteVisible = await js<string>(`document.querySelector('.note-text')?.innerText ?? ''`)
+  assert(noteVisible.includes('这是一条读书笔记'), '笔记显示在界面上')
+  const noteMeta = await js<string>(`document.querySelector('.note-meta')?.innerText ?? ''`)
+  assert(!noteMeta.includes('页'), `笔记不再显示页码: ${noteMeta.replace(/\n/g, ' ')}`)
+
+  // 删除笔记
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.note-actions button')].find(x => x.textContent.includes('删除'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  assert(store.get().books[0].notes.length === 0, '笔记已删除')
+
+  // ---- 5. 删除标签 ----
+  const tagBefore = store.get().books[0].tagIds.length
+  assert(tagBefore === 1, `书籍上挂着 ${tagBefore} 个标签`)
+  const tagsBeforeDelete = store.get().tags.length
+  // 侧边栏标签行的删除按钮
+  const delClicked = await js<boolean>(`
+    (() => {
+      const b = document.querySelector('.filter-delete');
+      if (!b) return false;
+      b.click();
+      return true;
+    })()
+  `)
+  assert(delClicked, '点击了侧边栏的标签删除按钮')
+  await wait(800)
+  assert(
+    store.get().tags.length === tagsBeforeDelete - 1,
+    `标签已从全局删除，剩余 ${store.get().tags.length} 个`
+  )
+  assert(store.get().books[0].tagIds.length === 0, '书籍上的标签关联被同步清掉')
+
+  // ---- 6. 标签管理弹窗里的删除 ----
+  const tagsBeforeModal = store.get().tags.length
+  await js(`document.querySelectorAll('.toolbar button')[0].click(); true`) // 「标签管理」
+  await wait(500)
+  const hasModal = await js<boolean>(`!!document.querySelector('.modal')`)
+  assert(hasModal, '标签管理弹窗已打开')
+
+  // 在弹窗里新建一个标签
+  await js(`
+    (() => {
+      const input = document.querySelector('.tag-create-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '弹窗标签');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.tag-create-row button')].find(x => x.textContent.includes('创建'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  const modalTagCount = await js<number>(`document.querySelectorAll('.tag-manage-item').length`)
+  assert(
+    modalTagCount === tagsBeforeModal + 1,
+    `弹窗里有 ${modalTagCount} 个标签（新增了 1 个）`
+  )
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.tag-manage-item button')].find(x => x.textContent.includes('删除'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(300)
+  const hasConfirm = await js<boolean>(`!!document.querySelector('.tag-confirm')`)
+  assert(hasConfirm, '删除前出现了二次确认')
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.tag-confirm button')].find(x => x.textContent.includes('确认删除'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  assert(
+    store.get().tags.length === tagsBeforeModal,
+    `标签已删除，剩余 ${store.get().tags.length} 个`
+  )
+
+  // ---- 7. 标签拖拽排序 ----
+  console.log('\n### 标签拖拽排序 ###')
+  // 清空标签，重新造三个，避免前面测试留下的标签干扰
+  await js(`
+    (async () => {
+      const ids = (await window.api.books.list()).tags.map(t => t.id);
+      for (const id of ids) await window.api.tags.remove(id);
+      return true;
+    })()
+  `)
+  await wait(800)
+  await js(`window.api.tags.create('标签A', '#0a84ff'); true`)
+  await wait(400)
+  await js(`window.api.tags.create('标签B', '#30d158'); true`)
+  await wait(400)
+  await js(`window.api.tags.create('标签C', '#ff9f0a'); true`)
+  await wait(800)
+  // 刷新页面让 App 拿到新标签
+  await win.webContents.reload()
+  await wait(2000)
+
+  const before = await js<string[]>(`
+    [...document.querySelectorAll('.tag-drag-list .filter-item span:nth-child(2)')].map(e => e.textContent)
+  `)
+  assert(before.length === 3, `侧边栏有 ${before.length} 个标签`)
+  console.log('  拖拽前顺序:', before.join(' → '))
+
+  // 模拟把第 1 个拖到第 3 个位置
+  const reorderResult = await js<string>(`
+    (() => {
+      const rows = [...document.querySelectorAll('.tag-drag-list .filter-row')];
+      if (rows.length < 3) return 'not-enough';
+      const src = rows[0];
+      const dst = rows[2];
+      const dt = new DataTransfer();
+      src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }));
+      dst.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }));
+      src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      return 'dispatched';
+    })()
+  `)
+  assert(reorderResult === 'dispatched', `已派发拖拽事件: ${reorderResult}`)
+  await wait(1000)
+
+  const after = await js<string[]>(`
+    [...document.querySelectorAll('.tag-drag-list .filter-item span:nth-child(2)')].map(e => e.textContent)
+  `)
+  console.log('  拖拽后顺序:', after.join(' → '))
+  assert(after.join() !== before.join(), '界面上的标签顺序发生了变化')
+  const persisted = store.get().tagOrder
+  console.log('  已保存顺序:', persisted.length, '个')
+  assert(persisted.length === 3, `tagOrder 保存了 ${persisted.length} 个标签`)
+
+  // 顺序应该和界面一致
+  const uiOrder = after
+  const savedNames = persisted.map((id) => store.get().tags.find((t) => t.id === id)?.name)
+  assert(
+    savedNames.join() === uiOrder.join(),
+    `保存的顺序与界面一致: ${savedNames.join(' → ')}`
+  )
+
+  // ---- 8. 笔记位置独立于阅读进度 ----
+  console.log('\n### 笔记位置独立于阅读进度 ###')
+  await js(`document.querySelector('.book-card').click(); true`)
+  await wait(600)
+
+  // 加一条笔记，位置输入框应该一直可见（不用点「指定位置」）
+  const locInputVisible = await js<boolean>(`
+    (() => {
+      const inp = document.querySelector('.note-add .note-loc-inline input');
+      return !!inp;
+    })()
+  `)
+  assert(locInputVisible, '位置输入框一直可见，不用点「指定位置」')
+  const noLocToggle = await js<boolean>(`
+    [...document.querySelectorAll('.note-add-actions button')].some(x => x.textContent.includes('指定位置'))
+  `)
+  assert(!noLocToggle, '没有「指定位置」按钮了')
+
+  await js(`
+    (() => {
+      const ta = document.querySelector('.note-add textarea');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, '第二章的笔记');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  // 选第二章
+  await js(`
+    (() => {
+      const sel = document.querySelector('.note-add .note-loc-inline select');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+      setter.call(sel, '1');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.note-add-actions button')].find(x => x.textContent.includes('添加笔记'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+
+  const note = store.get().books[0].notes[0]
+  assert(note.chapterTitle === '第二章', `笔记位置为: ${note.chapterTitle}`)
+  assert(note.chapterIndex === 1, `笔记 chapterIndex: ${note.chapterIndex}`)
+
+  // ---- 记住上次的位置：再记一条，位置应默认还是第二章 ----
+  const remembered = store.get().books[0].lastNotePosition
+  assert(remembered?.chapterIndex === 1, `记住了上次的位置: ${JSON.stringify(remembered)}`)
+  const prefilled = await js<string>(`
+    document.querySelector('.note-add .note-loc-inline select')?.value ?? ''
+  `)
+  assert(prefilled === '1', `下次写笔记时位置默认是上次的位置: ${prefilled}`)
+
+  await js(`
+    (() => {
+      const ta = document.querySelector('.note-add textarea');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, '第二章的第二条笔记');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.note-add-actions button')].find(x => x.textContent.includes('添加笔记'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  const note2 = store.get().books[0].notes[0]
+  assert(note2.chapterTitle === '第二章', `第二条笔记也用了上次的位置: ${note2.chapterTitle}`)
+
+  // 现在改阅读进度到第三章，笔记位置不应改变
+  // 先清掉自填章节，否则自填会覆盖目录章节
+  await js(`
+    (() => {
+      const input = [...document.querySelectorAll('.field')]
+        .find(f => f.textContent.includes('当前章节'))?.querySelector('input.input-block');
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const sel = [...document.querySelectorAll('.field select')].find(s => s.options.length > 1);
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+      setter.call(sel, '2');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+
+  const afterProgress = store.get().books[0]
+  assert(
+    afterProgress.progress.chapterTitle === '第三章',
+    `书籍进度已改到: ${afterProgress.progress.chapterTitle}`
+  )
+  assert(
+    afterProgress.notes[0].chapterTitle === '第二章',
+    `笔记位置没跟着变，仍是: ${afterProgress.notes[0].chapterTitle}`
+  )
+
+  // ---- 9. 笔记按章节分组（始终按章节分组，没有「按时间」视图） ----
+  const hasViewSwitch = await js<boolean>(`!!document.querySelector('.note-view-switch')`)
+  assert(!hasViewSwitch, '没有「按时间/按章节」切换了，永远按章节分组')
+  const groups = await js<string[]>(`
+    [...document.querySelectorAll('.note-group-title')].map(e => e.textContent)
+  `)
+  console.log('  笔记分组:', groups.join(' | '))
+  assert(groups.length >= 1, `有 ${groups.length} 个分组`)
+  assert(
+    groups.some((g) => g.includes('第二章')),
+    '笔记归到了「第二章」分组'
+  )
+
+  // 位置输入里没有页码输入框了
+  const pageInputs = await js<number>(`
+    document.querySelectorAll('.note-loc-inline input[type=number]').length
+  `)
+  assert(pageInputs === 0, `位置输入里没有页码输入框（找到 ${pageInputs} 个）`)
+
+  // 位置输入有文字标签说明用途
+  const locLabels = await js<string[]>(`
+    [...document.querySelectorAll('.note-add .note-loc-label')].map(e => e.textContent)
+  `)
+  console.log('  位置标签:', locLabels.join(' | '))
+  assert(
+    locLabels.some((l) => l.includes('自填位置')),
+    '自填位置输入框有文字说明'
+  )
+  assert(
+    locLabels.some((l) => l.includes('目录章节')),
+    '目录章节下拉框有文字说明'
+  )
+  const locTip = await js<string>(`document.querySelector('.note-loc-tip')?.innerText ?? ''`)
+  assert(locTip.length > 0, `有补充说明: ${locTip}`)
+
+  // ---- 9b. 阅读进度在阅读状态上面 ----
+  const sectionOrder = await js<string[]>(`
+    [...document.querySelectorAll('.detail-scroll > .section > .section-title')]
+      .map(e => e.textContent.replace(/\\d+\\s*条/, '').trim())
+  `)
+  console.log('  详情页区块顺序:', sectionOrder.join(' -> '))
+  const progressIdx = sectionOrder.findIndex((t) => t.includes('阅读进度'))
+  const statusIdx = sectionOrder.findIndex((t) => t.includes('阅读状态'))
+  assert(progressIdx >= 0, '有阅读进度区块')
+  assert(statusIdx >= 0, '有阅读状态区块')
+  assert(progressIdx < statusIdx, `阅读进度在阅读状态前面（${progressIdx} < ${statusIdx}）`)
+
+  // ---- 9c. 笔记排序：章节分组按最新笔记时间倒序，组内按创建时间倒序 ----
+  const noteOrder = await js<any[]>(`
+    [...document.querySelectorAll('.note-group')].map(g => ({
+      title: g.querySelector('.note-group-title')?.textContent ?? '',
+      times: [...g.querySelectorAll('.note-meta span:first-child')].map(s => s.textContent)
+    }))
+  `)
+  console.log('  笔记分组:', JSON.stringify(noteOrder))
+  // 组内时间要倒序（最新的在最上面）
+  for (const g of noteOrder) {
+    const times = (g.times ?? []) as string[]
+    for (let i = 1; i < times.length; i++) {
+      assert(
+        times[i - 1] >= times[i],
+        `组「${g.title}」内时间倒序: ${times.join(' >= ')}`
+      )
+    }
+  }
+
+  // ---- 10. 笔记汇总大页面 ----
+  console.log('\n### 笔记汇总大页面 ###')
+  const openSummary = await js<boolean>(`
+    (() => {
+      const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
+      if (!b) return false;
+      b.click();
+      return true;
+    })()
+  `)
+  assert(openSummary, '点击了「汇总查看」')
+  await wait(800)
+  const hasOverlay = await js<boolean>(`!!document.querySelector('.notes-overlay')`)
+  assert(hasOverlay, '汇总页浮层已打开')
+  const summaryTitle = await js<string>(`document.querySelector('.notes-header-title')?.innerText ?? ''`)
+  assert(summaryTitle === '测试之书', `汇总页标题: ${summaryTitle}`)
+  const summaryCount = await js<string>(`document.querySelector('.notes-count-num')?.innerText ?? ''`)
+  assert(summaryCount === '2', `汇总页显示 ${summaryCount} 条笔记`)
+  const summaryGroups = await js<string[]>(`
+    [...document.querySelectorAll('.notes-scroll .note-group-title')].map(e => e.textContent)
+  `)
+  assert(
+    summaryGroups.some((g) => g.includes('第二章')),
+    `汇总页里笔记按章节分组: ${summaryGroups.join(' | ')}`
+  )
+
+  // 在汇总页里直接编辑笔记
+  const editedInSummary = await js<boolean>(`
+    (() => {
+      const b = [...document.querySelectorAll('.notes-scroll .note-actions button')].find(x => x.textContent.includes('编辑'));
+      if (!b) return false;
+      b.click();
+      return true;
+    })()
+  `)
+  assert(editedInSummary, '汇总页里能进入编辑态')
+  await wait(400)
+  await js(`
+    (() => {
+      const ta = document.querySelector('.notes-scroll .note-item textarea');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, '在汇总页改过的笔记');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.notes-scroll .note-actions button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  assert(
+    store.get().books[0].notes[0].text === '在汇总页改过的笔记',
+    `汇总页的编辑已保存: ${store.get().books[0].notes[0].text}`
+  )
+
+  // 在汇总页里继续添加笔记
+  await js(`
+    (() => {
+      const ta = document.querySelector('.notes-scroll .note-add textarea');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, '汇总页新加的笔记');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.notes-scroll .note-add-actions button')].find(x => x.textContent.includes('添加笔记'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  assert(store.get().books[0].notes.length === 3, `汇总页里能继续加笔记，共 ${store.get().books[0].notes.length} 条`)
+
+  // 汇总页左侧：拖拽排序（不再是分类排序按钮）
+  const sortBtns = await js<number>(`
+    document.querySelectorAll('.notes-sidebar-sort .mode-btn').length
+  `)
+  assert(sortBtns === 0, '没有分类排序按钮了')
+  const hasHandle = await js<boolean>(`
+    !!document.querySelector('.notes-book-row .drag-handle')
+  `)
+  assert(hasHandle, '书籍列表有拖拽手柄')
+  const sidebarHint = await js<string>(`document.querySelector('.notes-sidebar-hint')?.innerText ?? ''`)
+  assert(sidebarHint.includes('拖拽'), `有拖拽提示: ${sidebarHint}`)
+
+  // ---- 10b. 汇总页左侧拖拽排序 ----
+  console.log('\n### 汇总页拖拽排序 ###')
+  // 给第二本书也加条笔记，让它出现在左侧列表里
+  await js(`
+    (async () => {
+      const api = window.api;
+      const d = await api.books.list();
+      const b2 = d.books.find(x => x.id === 'ui-test-book-2');
+      await api.notes.add(b2.id, '第二本书的笔记', { chapterIndex: 0 });
+      return true;
+    })()
+  `)
+  await wait(1200)
+  // 重新打开汇总页，让列表刷新
+  await js(`document.querySelector('.notes-header .btn-icon').click(); true`)
+  await wait(500)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(1000)
+
+  const orderBefore = await js<string[]>(`
+    [...document.querySelectorAll('.notes-book-title')].map(e => e.textContent)
+  `)
+  console.log('  拖拽前顺序:', orderBefore.join(' -> '))
+  assert(orderBefore.length === 2, `左侧有 ${orderBefore.length} 本书`)
+  assert(orderBefore[0] === '测试之书', '初始顺序：第一本在前')
+
+  // 模拟 HTML5 拖拽：dragstart 第一项 -> dragover/drop 第二项
+  await js(`
+    (() => {
+      const rows = [...document.querySelectorAll('.notes-book-row')];
+      const from = rows[0], to = rows[1];
+      const dt = new DataTransfer();
+      from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      to.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt, cancelable: true }));
+      to.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt, cancelable: true }));
+      from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      return true;
+    })()
+  `)
+  await wait(900)
+
+  const orderAfter = await js<string[]>(`
+    [...document.querySelectorAll('.notes-book-title')].map(e => e.textContent)
+  `)
+  console.log('  拖拽后顺序:', orderAfter.join(' -> '))
+  assert(orderAfter[0] === '第二本书', `拖拽后顺序变了: ${orderAfter.join(' -> ')}`)
+
+  const savedOrder = store.get().notesBookOrder
+  assert(
+    savedOrder.indexOf('ui-test-book-2') < savedOrder.indexOf('ui-test-book'),
+    `新顺序已保存: ${savedOrder.join(', ')}`
+  )
+
+  // 关闭汇总页
+  await js(`document.querySelector('.notes-header .btn-icon').click(); true`)
+  await wait(500)
+  const overlayGone = await js<boolean>(`!document.querySelector('.notes-overlay')`)
+  assert(overlayGone, '汇总页已关闭')
+
+  // ---- 11. 卡片上删除书籍 ----
+  console.log('\n### 卡片删除书籍 ###')
+  await js(`document.querySelector('.detail-header button').click(); true`) // 关闭详情
+  await wait(400)
+  const booksBefore = store.get().books.length
+  assert(booksBefore === 2, `删除前有 ${booksBefore} 本书`)
+  const hasDelete = await js<boolean>(`!!document.querySelector('.card-delete')`)
+  assert(hasDelete, '卡片上有删除按钮')
+  // 第一次点击：进入确认状态
+  await js(`document.querySelector('.card-delete').click(); true`)
+  await wait(300)
+  const confirming = await js<boolean>(`document.querySelector('.card-delete').classList.contains('confirming')`)
+  assert(confirming, '第一次点击进入确认状态')
+  // 第二次点击：真正删除
+  await js(`document.querySelector('.card-delete').click(); true`)
+  await wait(900)
+  assert(store.get().books.length === 1, `书籍已删除，剩余 ${store.get().books.length} 本`)
+
+  // 截图存档
+  const shot = await win.webContents.capturePage()
+  writeFileSync('/tmp/ui-interaction.png', shot.toPNG())
+
+  console.log(failures ? `\n❌ ${failures} 项断言失败\n` : '\n✅ 全部通过\n')
+  app.exit(failures ? 1 : 0)
+})

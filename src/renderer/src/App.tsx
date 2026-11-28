@@ -1,20 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AppData, Book, ReadingStatus } from '../../shared/types'
 import { READING_STATUSES, STATUS_COLORS, STATUS_LABELS } from '../../shared/types'
+import { resolvePercent } from '../../shared/progress'
+import { orderedTags } from '../../shared/tags'
 import { BookCard } from './components/BookCard'
 import { BookDetail } from './components/BookDetail'
 import { TagManager } from './components/TagManager'
+import { TagList } from './components/TagList'
+import { NotesSummary } from './components/NotesSummary'
 
 type SortKey = 'recent' | 'added' | 'title' | 'progress'
 
 export default function App() {
-  const [data, setData] = useState<AppData>({ version: 1, books: [], tags: [] })
+  const [data, setData] = useState<AppData>({
+    version: 4,
+    books: [],
+    tags: [],
+    tagOrder: [],
+    notesBookOrder: []
+  })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | 'all'>('all')
   const [activeTagIds, setActiveTagIds] = useState<string[]>([])
   const [sortKey, setSortKey] = useState<SortKey>('recent')
   const [showTagManager, setShowTagManager] = useState(false)
+  // 全屏笔记汇总页打开时显示哪本书
+  const [notesBookId, setNotesBookId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -77,15 +89,40 @@ export default function App() {
     },
     [refresh]
   )
-
   const handleTagRemove = useCallback(
     async (id: string) => {
       await window.api.tags.remove(id)
       setActiveTagIds((prev) => prev.filter((t) => t !== id))
       await refresh()
+      showToast('标签已删除')
+    },
+    [refresh, showToast]
+  )
+
+  /** 拖拽排序后保存标签顺序 */
+  const handleTagReorder = useCallback(
+    async (orderedIds: string[]) => {
+      // 先本地更新，避免等 IPC 回来时顺序会闪一下
+      setData((prev) => ({ ...prev, tagOrder: orderedIds }))
+      await window.api.tags.reorder(orderedIds)
+      await refresh()
     },
     [refresh]
   )
+
+  /** 按拖拽后的顺序排列的标签 */
+  const sortedTags = useMemo(() => orderedTags(data), [data])
+
+  /** 每个标签被多少本书使用 */
+  const tagUsage = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const b of data.books) {
+      for (const tid of b.tagIds) {
+        map[tid] = (map[tid] ?? 0) + 1
+      }
+    }
+    return map
+  }, [data.books])
 
   const filteredBooks = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -113,7 +150,7 @@ export default function App() {
         case 'title':
           return a.meta.title.localeCompare(b.meta.title, 'zh-CN')
         case 'progress':
-          return b.progress.percent - a.progress.percent
+          return resolvePercent(b.progress, b.meta.totalPages) - resolvePercent(a.progress, a.meta.totalPages)
       }
     })
 
@@ -121,6 +158,7 @@ export default function App() {
   }, [data.books, query, statusFilter, activeTagIds, sortKey])
 
   const selected = data.books.find((b) => b.id === selectedId) ?? null
+  const notesBook = data.books.find((b) => b.id === notesBookId) ?? null
 
   const counts = useMemo(() => {
     const map = new Map<ReadingStatus | 'all', number>()
@@ -187,28 +225,19 @@ export default function App() {
             ))}
           </div>
 
-          {data.tags.length > 0 && (
-            <div className="filter-group">
-              <div className="filter-title">标签</div>
-              {data.tags.map((t) => (
-                <button
-                  key={t.id}
-                  className={`filter-item ${activeTagIds.includes(t.id) ? 'active' : ''}`}
-                  onClick={() =>
-                    setActiveTagIds((prev) =>
-                      prev.includes(t.id) ? prev.filter((x) => x !== t.id) : [...prev, t.id]
-                    )
-                  }
-                >
-                  <span className="dot" style={{ background: t.color }} />
-                  <span>{t.name}</span>
-                  <span className="count">
-                    {data.books.filter((b) => b.tagIds.includes(t.id)).length}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          <TagList
+            tags={sortedTags}
+            usage={tagUsage}
+            activeTagIds={activeTagIds}
+            onToggle={(id) =>
+              setActiveTagIds((prev) =>
+                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+              )
+            }
+            onRemove={handleTagRemove}
+            onReorder={handleTagReorder}
+            onManage={() => setShowTagManager(true)}
+          />
 
           <div className="sidebar-footer">
             <button className="btn btn-ghost" onClick={async () => {
@@ -239,9 +268,10 @@ export default function App() {
                 <BookCard
                   key={book.id}
                   book={book}
-                  tags={data.tags}
+                  tags={sortedTags}
                   selected={book.id === selectedId}
                   onSelect={() => setSelectedId(book.id)}
+                  onRemove={() => handleRemove(book.id)}
                   onOpen={async (reader) => {
                     try {
                       await window.api.open.withReader(book.id, reader)
@@ -265,6 +295,8 @@ export default function App() {
             onUpdate={handleUpdate}
             onRemove={() => handleRemove(selected.id)}
             onCreateTag={handleTagCreate}
+            onError={showToast}
+            onOpenNotes={() => setNotesBookId(selected.id)}
             onOpen={async (reader) => {
               try {
                 await window.api.open.withReader(selected.id, reader)
@@ -278,9 +310,26 @@ export default function App() {
         )}
       </div>
 
+      {notesBook && (
+        <NotesSummary
+          book={notesBook}
+          books={data.books}
+          bookOrder={data.notesBookOrder}
+          onReorderBooks={async (orderedIds) => {
+            await window.api.notes.reorderBooks(orderedIds)
+            await refresh()
+          }}
+          onUpdate={handleUpdate}
+          onError={showToast}
+          onClose={() => setNotesBookId(null)}
+          onSwitchBook={(id) => setNotesBookId(id)}
+        />
+      )}
+
       {showTagManager && (
         <TagManager
-          tags={data.tags}
+          tags={sortedTags}
+          usage={tagUsage}
           onClose={() => setShowTagManager(false)}
           onCreate={handleTagCreate}
           onRename={async (id, name) => {

@@ -21,11 +21,11 @@ export const STATUS_LABELS: Record<ReadingStatus, string> = {
 }
 
 export const STATUS_COLORS: Record<ReadingStatus, string> = {
-  want: '#8e8e93',
+  want: '#ff453a',
   reading: '#0a84ff',
   paused: '#ff9f0a',
   finished: '#30d158',
-  dropped: '#ff453a'
+  dropped: '#8e8e93'
 }
 
 /** 章节（目录项） */
@@ -47,20 +47,57 @@ export interface BookMeta {
   chapters: Chapter[]
 }
 
+/**
+ * 进度百分比的来源：
+ * - auto：根据「当前页码 / 总页数」自动计算
+ * - manual：用户手动设定，不随页码变化
+ */
+export type PercentMode = 'auto' | 'manual'
+
 /** 阅读进度记录 */
 export interface ProgressRecord {
   /** 进度百分比 0-100 */
   percent: number
+  /** 百分比来源模式 */
+  percentMode: PercentMode
   /** 当前所在章节索引（对应 chapters 数组下标，-1 表示未知） */
   chapterIndex: number
   /** 当前章节标题的冗余快照，章节列表变动时仍可显示 */
   chapterTitle?: string
-  /** 当前页码（PDF） */
+  /** 用户自填的章节名（覆盖目录章节，用于目录不准或无目录时） */
+  customChapter?: string
+  /** 当前页码 */
   page?: number
   /** 上次阅读时间 ISO 字符串 */
   lastReadAt?: string
   /** 阅读时长累计（秒） */
   secondsSpent?: number
+}
+
+/** 一条读书笔记 */
+export interface Note {
+  id: string
+  /** 笔记内容 */
+  text: string
+  /** 创建时间 ISO 字符串 */
+  createdAt: string
+  /** 修改时间 ISO 字符串 */
+  updatedAt: string
+  /**
+   * 这条笔记所在的位置（独立于书籍进度，不会随阅读进度变化）。
+   * chapterIndex 对应 chapters 下标，-1 表示未指定目录章节。
+   */
+  chapterIndex: number
+  /** 位置标题快照（自填章节名或目录章节名） */
+  chapterTitle?: string
+}
+
+/** 笔记的位置（自填章节名 + 目录章节下标） */
+export interface NotePosition {
+  /** 目录章节下标，-1 表示未指定 */
+  chapterIndex: number
+  /** 自填章节名（有值时优先于 chapterIndex） */
+  customChapter?: string
 }
 
 /** 自定义标签 */
@@ -81,6 +118,13 @@ export interface Book {
   status: ReadingStatus
   /** 用户自定义标签 id 列表 */
   tagIds: string[]
+  /** 读书笔记 */
+  notes: Note[]
+  /**
+   * 上次写笔记时用的位置。下次写笔记时默认用它，
+   * 免得每条都要重新填。
+   */
+  lastNotePosition?: NotePosition
   /** 封面图片的 data URL，或指向应用缓存的图片文件名 */
   cover?: string
   addedAt: string
@@ -92,11 +136,13 @@ export interface AppData {
   version: number
   books: Book[]
   tags: Tag[]
-}
-
-/** 添加书籍时的输入 */
-export interface AddBookPayload {
-  filePath: string
+  /** 标签的显示顺序（存 id 列表；未收录的标签排在后面） */
+  tagOrder: string[]
+  /**
+   * 笔记汇总页左侧书籍列表的拖拽顺序（存 id 列表）。
+   * 只影响汇总页，不影响主界面的书籍排序。
+   */
+  notesBookOrder: string[]
 }
 
 /** 解析出的元数据 */

@@ -4,7 +4,10 @@ import type {
   BookMeta,
   Chapter,
   BookFormat,
+  Note,
+  NotePosition,
   ParsedMeta,
+  PercentMode,
   ProgressRecord,
   ReadingStatus,
   Tag
@@ -24,10 +27,24 @@ export interface ReadingApi {
     setTags(id: string, tagIds: string[]): Promise<Book>
     reveal(id: string): Promise<void>
   }
+  notes: {
+    add(bookId: string, text: string, location?: NotePosition): Promise<Book>
+    update(
+      bookId: string,
+      noteId: string,
+      text: string,
+      location?: NotePosition
+    ): Promise<Book>
+    remove(bookId: string, noteId: string): Promise<Book>
+    /** 保存笔记汇总页左侧书籍列表的拖拽顺序 */
+    reorderBooks(orderedIds: string[]): Promise<void>
+  }
   tags: {
     create(name: string, color?: string): Promise<Tag>
     rename(id: string, name: string): Promise<Tag>
     remove(id: string): Promise<void>
+    /** 保存标签显示顺序 */
+    reorder(orderedIds: string[]): Promise<void>
   }
   meta: {
     parse(filePath: string): Promise<ParsedMeta>
@@ -47,7 +64,10 @@ export type {
   BookMeta,
   Chapter,
   BookFormat,
+  Note,
+  NotePosition,
   ParsedMeta,
+  PercentMode,
   ProgressRecord,
   ReadingStatus,
   Tag

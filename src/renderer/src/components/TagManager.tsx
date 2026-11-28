@@ -3,6 +3,8 @@ import type { Tag } from '../../../shared/types'
 
 interface Props {
   tags: Tag[]
+  /** 每个标签被多少本书使用，用于删除前提示 */
+  usage: Record<string, number>
   onClose: () => void
   onCreate: (name: string, color?: string) => Promise<Tag>
   onRename: (id: string, name: string) => Promise<void>
@@ -11,17 +13,23 @@ interface Props {
 
 const PALETTE = ['#0a84ff', '#30d158', '#ff9f0a', '#ff453a', '#bf5af2', '#64d2ff', '#ff375f', '#8e8e93']
 
-export function TagManager({ tags, onClose, onCreate, onRename, onRemove }: Props) {
+export function TagManager({ tags, usage, onClose, onCreate, onRename, onRemove }: Props) {
   const [name, setName] = useState('')
   const [color, setColor] = useState(PALETTE[0])
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
+  const [confirmId, setConfirmId] = useState<string | null>(null)
 
   const create = async () => {
     const n = name.trim()
     if (!n) return
     await onCreate(n, color)
     setName('')
+  }
+
+  const remove = async (id: string) => {
+    await onRemove(id)
+    setConfirmId(null)
   }
 
   return (
@@ -65,47 +73,70 @@ export function TagManager({ tags, onClose, onCreate, onRename, onRemove }: Prop
             {tags.length === 0 && <div className="field-empty">还没有标签</div>}
             {tags.map((t) => (
               <div key={t.id} className="tag-manage-item">
-                <span className="dot" style={{ background: t.color }} />
-                {editingId === t.id ? (
-                  <>
-                    <input
-                      className="input input-inline"
-                      value={editingName}
-                      autoFocus
-                      onChange={(e) => setEditingName(e.target.value)}
-                      onKeyDown={async (e) => {
-                        if (e.key === 'Enter') {
-                          await onRename(t.id, editingName)
-                          setEditingId(null)
-                        }
-                        if (e.key === 'Escape') setEditingId(null)
-                      }}
-                    />
-                    <button
-                      className="btn btn-sm btn-primary"
-                      onClick={async () => {
-                        await onRename(t.id, editingName)
-                        setEditingId(null)
-                      }}
-                    >
-                      保存
+                {confirmId === t.id ? (
+                  <div className="tag-confirm">
+                    <span className="tag-confirm-text">
+                      删除「{t.name}」？
+                      {usage[t.id] > 0 && ` 会从 ${usage[t.id]} 本书上移除`}
+                    </span>
+                    <button className="btn btn-sm btn-danger" onClick={() => remove(t.id)}>
+                      确认删除
                     </button>
-                  </>
+                    <button className="btn btn-sm btn-ghost" onClick={() => setConfirmId(null)}>
+                      取消
+                    </button>
+                  </div>
                 ) : (
                   <>
-                    <span className="tag-manage-name">{t.name}</span>
-                    <button
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => {
-                        setEditingId(t.id)
-                        setEditingName(t.name)
-                      }}
-                    >
-                      重命名
-                    </button>
-                    <button className="btn btn-sm btn-ghost danger" onClick={() => onRemove(t.id)}>
-                      删除
-                    </button>
+                    <span className="dot" style={{ background: t.color }} />
+                    {editingId === t.id ? (
+                      <>
+                        <input
+                          className="input input-inline"
+                          value={editingName}
+                          autoFocus
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onKeyDown={async (e) => {
+                            if (e.key === 'Enter') {
+                              await onRename(t.id, editingName)
+                              setEditingId(null)
+                            }
+                            if (e.key === 'Escape') setEditingId(null)
+                          }}
+                        />
+                        <button
+                          className="btn btn-sm btn-primary"
+                          onClick={async () => {
+                            await onRename(t.id, editingName)
+                            setEditingId(null)
+                          }}
+                        >
+                          保存
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="tag-manage-name">
+                          {t.name}
+                          {usage[t.id] > 0 && <span className="tag-usage">{usage[t.id]} 本</span>}
+                        </span>
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => {
+                            setEditingId(t.id)
+                            setEditingName(t.name)
+                          }}
+                        >
+                          重命名
+                        </button>
+                        <button
+                          className="btn btn-sm btn-ghost danger"
+                          onClick={() => setConfirmId(t.id)}
+                        >
+                          删除
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
