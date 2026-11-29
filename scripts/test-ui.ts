@@ -8,7 +8,7 @@
  */
 import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
-import { writeFileSync, mkdtempSync } from 'fs'
+import { writeFileSync, mkdtempSync, readFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { registerIpc } from '../src/main/ipc'
 
@@ -617,6 +617,105 @@ app.whenReady().then(async () => {
 
   // ---- 10. 笔记汇总大页面 ----
   console.log('\n### 笔记汇总大页面 ###')
+
+  // ---- 9d. 章节组内拖拽排序（默认还是时间排序） ----
+  console.log('\n### 章节组内拖拽排序 ###')
+  const beforeDrag = await js<string[]>(`
+    (() => {
+      const g = [...document.querySelectorAll('.note-group')].find(x => x.textContent.includes('第二章'));
+      return g ? [...g.querySelectorAll('.note-text')].map(e => e.textContent) : [];
+    })()
+  `)
+  console.log('  拖拽前:', beforeDrag.map(t => t.slice(0, 8)).join(' | '))
+  assert(beforeDrag.length >= 2, `「第二章」组里有 ${beforeDrag.length} 条笔记`)
+
+  const hasNoteHandles = await js<number>(`
+    document.querySelectorAll('.note-drag-handle').length
+  `)
+  assert(hasNoteHandles > 0, `笔记上有 ${hasNoteHandles} 个拖拽手柄`)
+
+  // 拖第一条到第二条的位置
+  await js(`
+    (() => {
+      const g = [...document.querySelectorAll('.note-group')].find(x => x.textContent.includes('第二章'));
+      const rows = [...g.querySelectorAll('.note-row')];
+      if (rows.length < 2) return 'not-enough';
+      const dt = new DataTransfer();
+      rows[0].dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      rows[1].dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt, cancelable: true }));
+      rows[1].dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt, cancelable: true }));
+      rows[0].dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      return 'dispatched';
+    })()
+  `)
+  await wait(1000)
+
+  const afterDrag = await js<string[]>(`
+    (() => {
+      const g = [...document.querySelectorAll('.note-group')].find(x => x.textContent.includes('第二章'));
+      return g ? [...g.querySelectorAll('.note-text')].map(e => e.textContent) : [];
+    })()
+  `)
+  console.log('  拖拽后:', afterDrag.map(t => t.slice(0, 8)).join(' | '))
+  assert(afterDrag.join() !== beforeDrag.join(), '组内顺序发生了变化')
+  // 拖过的笔记带上了 sortOrder
+  const withOrder = store.get().books[0].notes.filter((n: any) => n.sortOrder !== undefined)
+  assert(withOrder.length >= 2, `${withOrder.length} 条笔记记住了手动顺序`)
+
+  // ---- 9e. 笔记贴图 ----
+  console.log('\n### 笔记贴图 ###')
+  const imgSaved = await js<string>(`
+    (async () => {
+      const c = document.createElement('canvas');
+      c.width = 120; c.height = 80;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0a84ff'; ctx.fillRect(0, 0, 120, 80);
+      ctx.fillStyle = '#fff'; ctx.font = '16px sans-serif'; ctx.fillText('测试图', 30, 46);
+      const p = await window.api.notes.saveImage(c.toDataURL('image/png'));
+      return p;
+    })()
+  `)
+  assert(imgSaved.startsWith('file://'), `图片存到缓存: ${imgSaved}`)
+
+  // 加一条带图的笔记
+  await js(`
+    (async () => {
+      const api = window.api;
+      const books = await api.books.list();
+      const b = books.books[0];
+      const c = document.createElement('canvas');
+      c.width = 120; c.height = 80;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#30d158'; ctx.fillRect(0, 0, 120, 80);
+      const p = await api.notes.saveImage(c.toDataURL('image/png'));
+      await api.notes.add(b.id, '这是一条带图片的笔记', { chapterIndex: 0 }, [p]);
+      return true;
+    })()
+  `)
+  await wait(1500)
+  await js(`window.location.reload(); true`)
+  await wait(2500)
+  await js(`document.querySelector('.book-card')?.click(); true`)
+  await wait(900)
+
+  const imgCount = await js<number>(`document.querySelectorAll('.note-image img').length`)
+  assert(imgCount > 0, `笔记里显示了 ${imgCount} 张图片`)
+  const imgSrc = await js<string>(`document.querySelector('.note-image img')?.src ?? ''`)
+  assert(imgSrc.startsWith('data:image/'), '图片能正常渲染')
+  const hasAddImgBtn = await js<boolean>(`
+    [...document.querySelectorAll('.note-add button')].some(x => x.textContent.includes('添加图片'))
+  `)
+  assert(hasAddImgBtn, '输入区有「添加图片」按钮')
+
+  // 数据文件里不能有 data URL（存盘的是缓存路径，不是 base64）
+  const rawData = readFileSync(
+    join(app.getPath('userData'), 'data', 'library.json'),
+    'utf-8'
+  )
+  assert(!rawData.includes('data:image'), '数据文件里没有 data URL')
+  assert(rawData.includes('"images"'), '数据文件里有 images 字段')
+  assert(rawData.includes('file://'), '图片存的是缓存路径')
+
   const openSummary = await js<boolean>(`
     (() => {
       const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
@@ -632,7 +731,7 @@ app.whenReady().then(async () => {
   const summaryTitle = await js<string>(`document.querySelector('.notes-header-title')?.innerText ?? ''`)
   assert(summaryTitle === '测试之书', `汇总页标题: ${summaryTitle}`)
   const summaryCount = await js<string>(`document.querySelector('.notes-count-num')?.innerText ?? ''`)
-  assert(summaryCount === '2', `汇总页显示 ${summaryCount} 条笔记`)
+  assert(summaryCount === '3', `汇总页显示 ${summaryCount} 条笔记`)
   const summaryGroups = await js<string[]>(`
     [...document.querySelectorAll('.notes-scroll .note-group-title')].map(e => e.textContent)
   `)
@@ -694,7 +793,7 @@ app.whenReady().then(async () => {
     })()
   `)
   await wait(900)
-  assert(store.get().books[0].notes.length === 3, `汇总页里能继续加笔记，共 ${store.get().books[0].notes.length} 条`)
+  assert(store.get().books[0].notes.length === 4, `汇总页里能继续加笔记，共 ${store.get().books[0].notes.length} 条`)
 
   // 汇总页左侧：拖拽排序（不再是分类排序按钮）
   const sortBtns = await js<number>(`
@@ -721,9 +820,19 @@ app.whenReady().then(async () => {
     })()
   `)
   await wait(1200)
-  // 重新打开汇总页，让列表刷新
-  await js(`document.querySelector('.notes-header .btn-icon').click(); true`)
-  await wait(500)
+  // 渲染进程的内存数据是旧的，重新加载页面让 App 拉到最新数据
+  await js(`window.location.reload(); true`)
+  await wait(2500)
+  // 打开第一本书的详情，再进汇总页
+  await js(`
+    (() => {
+      const cards = [...document.querySelectorAll('.book-card')];
+      const c = cards.find(x => x.textContent.includes('测试之书'));
+      c?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
   await js(`
     (() => {
       const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
@@ -731,7 +840,7 @@ app.whenReady().then(async () => {
       return true;
     })()
   `)
-  await wait(1000)
+  await wait(1200)
 
   const orderBefore = await js<string[]>(`
     [...document.querySelectorAll('.notes-book-title')].map(e => e.textContent)

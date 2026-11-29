@@ -8,6 +8,12 @@ import { createBook, formatOf } from './book'
 import { parseBook } from './parser'
 import { openWithReader, readerSupports } from './opener'
 import { readCover, removeCover, saveCover } from './covers'
+import {
+  readNoteImage,
+  removeNoteImage,
+  saveNoteImage,
+  saveNoteImageFromDataUrl
+} from './note-images'
 import { resolvePercent } from '../shared/progress'
 import type { BookMeta, Chapter, Note, NotePosition, ProgressRecord, ReadingStatus, Tag } from '../shared/types'
 import type { ReaderKind } from '../shared/api'
@@ -33,7 +39,7 @@ export function registerIpc(): void {
     const data = store.get()
     return {
       ...data,
-      books: data.books.map(withCover)
+      books: data.books.map((b) => withNoteImages(withCover(b)))
     }
   })
 
@@ -53,7 +59,7 @@ export function registerIpc(): void {
     store.mutate((data) => {
       data.books.push(book)
     })
-    return withCover(book)
+    return withNoteImages(withCover(book))
   })
 
   ipcMain.handle('books:remove', (_e, id: string) => {
@@ -70,7 +76,7 @@ export function registerIpc(): void {
       if (!book) throw new Error('书籍不存在')
       book.meta = { ...book.meta, ...patch }
       book.updatedAt = new Date().toISOString()
-      return withCover(book)
+      return withNoteImages(withCover(book))
     })
   })
 
@@ -97,7 +103,7 @@ export function registerIpc(): void {
 
       book.progress = next
       book.updatedAt = new Date().toISOString()
-      return withCover(book)
+      return withNoteImages(withCover(book))
     })
   })
   ipcMain.handle('books:updateStatus', (_e, id: string, status: ReadingStatus) => {
@@ -106,7 +112,7 @@ export function registerIpc(): void {
       if (!book) throw new Error('书籍不存在')
       book.status = status
       book.updatedAt = new Date().toISOString()
-      return withCover(book)
+      return withNoteImages(withCover(book))
     })
   })
 
@@ -116,7 +122,7 @@ export function registerIpc(): void {
       if (!book) throw new Error('书籍不存在')
       book.tagIds = [...new Set(tagIds)]
       book.updatedAt = new Date().toISOString()
-      return withCover(book)
+      return withNoteImages(withCover(book))
     })
   })
 
@@ -126,6 +132,22 @@ export function registerIpc(): void {
   })
 
   // ---- 读书笔记 ----
+  /**
+   * 把笔记里的图片路径还原成 data URL，供渲染层直接显示。
+   * 存储层存的是缓存文件路径。
+   */
+  function withNoteImages<T extends { notes?: Note[] }>(book: T): T {
+    if (!book.notes?.length) return book
+    return {
+      ...book,
+      notes: book.notes.map((n) =>
+        n.images?.length
+          ? { ...n, images: n.images.map((p) => readNoteImage(p) ?? p) }
+          : n
+      )
+    }
+  }
+
   /** 把位置信息落成笔记上的字段 */
   function applyLocation(note: Note, loc: NotePosition, chapters: Chapter[]): void {
     const custom = loc.customChapter?.trim()
@@ -145,11 +167,41 @@ export function registerIpc(): void {
     }
   }
 
+  /**
+   * 归一化图片列表：data URL 落盘成缓存文件，只留 file:// 路径。
+   * 渲染层读到的图片是 data URL（为了直接显示），
+   * 如果原样存回 JSON 会让数据文件膨胀到几 MB。
+   */
+  function normalizeImages(images?: string[]): string[] | undefined {
+    if (!images) return undefined
+    const out: string[] = []
+    for (const p of images) {
+      if (!p) continue
+      if (p.startsWith('data:')) {
+        try {
+          out.push(saveNoteImageFromDataUrl(p))
+        } catch {
+          // 跳过无法识别的数据
+        }
+      } else {
+        out.push(p)
+      }
+    }
+    return out
+  }
+
   ipcMain.handle(
     'notes:add',
-    (_e, bookId: string, text: string, location?: NotePosition) => {
+    (
+      _e,
+      bookId: string,
+      text: string,
+      location?: NotePosition,
+      images?: string[]
+    ) => {
       const trimmed = text.trim()
-      if (!trimmed) throw new Error('笔记内容不能为空')
+      const imgs = normalizeImages(images)
+      if (!trimmed && !imgs?.length) throw new Error('笔记内容不能为空')
       return store.mutate((data) => {
         const book = data.books.find((b) => b.id === bookId)
         if (!book) throw new Error('书籍不存在')
@@ -168,6 +220,7 @@ export function registerIpc(): void {
           customChapter: book.progress.customChapter
         }
         applyLocation(note, loc, book.meta.chapters)
+        if (imgs?.length) note.images = imgs
         book.notes.unshift(note)
         // 记住这次用的位置，下次写笔记时默认填上
         book.lastNotePosition = {
@@ -175,7 +228,7 @@ export function registerIpc(): void {
           customChapter: loc.customChapter?.trim() || undefined
         }
         book.updatedAt = now
-        return withCover(book)
+        return withNoteImages(withCover(book))
       })
     }
   )
@@ -187,10 +240,12 @@ export function registerIpc(): void {
       bookId: string,
       noteId: string,
       text: string,
-      location?: NotePosition
+      location?: NotePosition,
+      images?: string[]
     ) => {
       const trimmed = text.trim()
-      if (!trimmed) throw new Error('笔记内容不能为空')
+      const imgs = normalizeImages(images)
+      if (!trimmed && !imgs?.length) throw new Error('笔记内容不能为空')
       return store.mutate((data) => {
         const book = data.books.find((b) => b.id === bookId)
         if (!book) throw new Error('书籍不存在')
@@ -204,9 +259,10 @@ export function registerIpc(): void {
             customChapter: location.customChapter?.trim() || undefined
           }
         }
+        if (imgs) note.images = imgs
         note.updatedAt = new Date().toISOString()
         book.updatedAt = note.updatedAt
-        return withCover(book)
+        return withNoteImages(withCover(book))
       })
     }
   )
@@ -215,10 +271,53 @@ export function registerIpc(): void {
     return store.mutate((data) => {
       const book = data.books.find((b) => b.id === bookId)
       if (!book) throw new Error('书籍不存在')
+      const note = book.notes.find((n) => n.id === noteId)
+      // 删笔记时把缓存的图片一并清掉
+      for (const p of note?.images ?? []) removeNoteImage(p)
       book.notes = book.notes.filter((n) => n.id !== noteId)
       book.updatedAt = new Date().toISOString()
-      return withCover(book)
+      return withNoteImages(withCover(book))
     })
+  })
+
+  /**
+   * 拖拽排序后保存某个章节组内笔记的顺序。
+   * 只影响这个章节组，其他组不受影响。
+   */
+  ipcMain.handle('notes:reorder', (_e, bookId: string, orderedIds: string[]) => {
+    return store.mutate((data) => {
+      const book = data.books.find((b) => b.id === bookId)
+      if (!book) throw new Error('书籍不存在')
+      const valid = new Set(book.notes.map((n) => n.id))
+      const ids = orderedIds.filter((id) => valid.has(id))
+      // 按新顺序写回 sortOrder
+      ids.forEach((id, i) => {
+        const note = book.notes.find((n) => n.id === id)!
+        note.sortOrder = i
+      })
+      book.updatedAt = new Date().toISOString()
+      return withNoteImages(withCover(book))
+    })
+  })
+
+  // ---- 笔记图片 ----
+  /** 从硬盘选图片，拷贝到缓存目录，返回 file:// 路径列表 */
+  ipcMain.handle('notes:pickImages', async (_e): Promise<string[]> => {
+    const result = await dialog.showOpenDialog({
+      title: '选择图片',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }]
+    })
+    if (result.canceled || !result.filePaths.length) return []
+    return result.filePaths.map((p) => saveNoteImage(p))
+  })
+
+  /**
+   * 保存粘贴进来的图片（data URL），返回 file:// 路径。
+   * 渲染层拿到剪贴板或拖拽文件里的图片数据后调用这里。
+   */
+  ipcMain.handle('notes:saveImage', (_e, dataUrl: string): string => {
+    return saveNoteImageFromDataUrl(dataUrl)
   })
 
   // ---- 标签 ----

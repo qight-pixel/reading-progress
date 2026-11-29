@@ -28,16 +28,28 @@ export interface ReadingApi {
     reveal(id: string): Promise<void>
   }
   notes: {
-    add(bookId: string, text: string, location?: NotePosition): Promise<Book>
+    add(
+      bookId: string,
+      text: string,
+      location?: NotePosition,
+      images?: string[]
+    ): Promise<Book>
     update(
       bookId: string,
       noteId: string,
       text: string,
-      location?: NotePosition
+      location?: NotePosition,
+      images?: string[]
     ): Promise<Book>
     remove(bookId: string, noteId: string): Promise<Book>
     /** 保存笔记汇总页左侧书籍列表的拖拽顺序 */
     reorderBooks(orderedIds: string[]): Promise<void>
+    /** 保存某个章节组内笔记的拖拽顺序 */
+    reorder(bookId: string, orderedIds: string[]): Promise<Book>
+    /** 选图片文件，拷贝到缓存目录，返回 file:// 路径 */
+    pickImages(): Promise<string[]>
+    /** 保存粘贴进来的图片（data URL），返回 file:// 路径 */
+    saveImage(dataUrl: string): Promise<string>
   }
   tags: {
     create(name: string, color?: string): Promise<Tag>

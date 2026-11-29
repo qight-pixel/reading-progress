@@ -21,7 +21,9 @@ function migrateNote(raw: any): Note {
     createdAt: raw?.createdAt ?? new Date().toISOString(),
     updatedAt: raw?.updatedAt ?? raw?.createdAt ?? new Date().toISOString(),
     chapterIndex: typeof raw?.chapterIndex === 'number' ? raw.chapterIndex : -1,
-    chapterTitle: raw?.chapterTitle
+    chapterTitle: raw?.chapterTitle,
+    images: Array.isArray(raw?.images) ? raw.images : undefined,
+    sortOrder: typeof raw?.sortOrder === 'number' ? raw.sortOrder : undefined
   }
 }
 

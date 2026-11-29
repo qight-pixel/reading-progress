@@ -29,11 +29,12 @@ export function orderedTags(data: AppData): Tag[] {
 
 /**
  * 把一个元素从 from 移到 to 位置，返回新的顺序数组。
+ * to 是目标元素最终所在的下标（被拖动的元素会「占住」目标的位置）。
  */
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || from >= list.length) return list
   const next = [...list]
   const [item] = next.splice(from, 1)
-  next.splice(to, 0, item)
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, item)
   return next
 }

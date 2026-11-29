@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Book, Note } from '../../../shared/types'
+import { moveItem } from '../../../shared/tags'
 import {
   defaultPositionFor,
   formatNoteTime,
@@ -69,6 +70,60 @@ function NoteLocationFields({
   )
 }
 
+/** 笔记里贴的图片列表 */
+function NoteImages({
+  images,
+  onRemove
+}: {
+  images: string[]
+  onRemove?: (index: number) => void
+}) {
+  if (!images.length) return null
+  return (
+    <div className="note-images">
+      {images.map((src, i) => (
+        <div key={`${src}-${i}`} className="note-image">
+          <img src={src} alt="笔记图片" />
+          {onRemove && (
+            <button
+              className="note-image-remove"
+              onClick={() => onRemove(i)}
+              title="移除这张图片"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * 从剪贴板事件里找出图片。
+ * 找到就把 data URL 交给 onImage，等图片读完后回调。
+ * 返回 true 表示这个事件里有图片（调用方应该 preventDefault）。
+ */
+function hasClipboardImage(
+  e: React.ClipboardEvent,
+  onImage: (dataUrl: string) => void
+): boolean {
+  const items = e.clipboardData?.items
+  if (!items) return false
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) {
+        const reader = new FileReader()
+        reader.onload = () => onImage(reader.result as string)
+        reader.readAsDataURL(file)
+        return true
+      }
+    }
+  }
+  return false
+}
+
 /** 单条笔记：展示态 / 编辑态 */
 export function NoteItem({
   book,
@@ -87,17 +142,24 @@ export function NoteItem({
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(note.text)
   const [loc, setLoc] = useState<NoteLocDraft>(fromNote(note))
+  const [images, setImages] = useState<string[]>(note.images ?? [])
 
   const chapters = book.meta.chapters
 
   const save = async () => {
     const trimmed = text.trim()
-    if (!trimmed) {
+    if (!trimmed && !images.length) {
       onError('笔记内容不能为空')
       return
     }
     try {
-      const updated = await window.api.notes.update(book.id, note.id, trimmed, toLocation(loc))
+      const updated = await window.api.notes.update(
+        book.id,
+        note.id,
+        trimmed,
+        toLocation(loc),
+        images
+      )
       onUpdate(updated)
       setEditing(false)
     } catch (err) {
@@ -114,6 +176,15 @@ export function NoteItem({
     }
   }
 
+  /** 往编辑态里加一张图 */
+  const addImage = async (dataUrl: string) => {
+    try {
+      const path = await window.api.notes.saveImage(dataUrl)
+      setImages((prev) => [...prev, path])
+    } catch (err) {
+      onError(err instanceof Error ? err.message : '添加图片失败')
+    }
+  }
   if (editing) {
     return (
       <div className="note-item">
@@ -123,7 +194,26 @@ export function NoteItem({
           rows={3}
           autoFocus
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            if (hasClipboardImage(e, (d) => void addImage(d))) e.preventDefault()
+          }}
         />
+        <NoteImages images={images} onRemove={(i) => setImages((p) => p.filter((_, j) => j !== i))} />
+        <div className="note-image-actions">
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={async () => {
+              try {
+                const paths = await window.api.notes.pickImages()
+                if (paths.length) setImages((prev) => [...prev, ...paths])
+              } catch (err) {
+                onError(err instanceof Error ? err.message : '选择图片失败')
+              }
+            }}
+          >
+            添加图片
+          </button>
+        </div>
         <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} />
         <div className="note-actions">
           <button className="btn btn-sm btn-primary" onClick={save}>
@@ -134,6 +224,7 @@ export function NoteItem({
             onClick={() => {
               setEditing(false)
               setText(note.text)
+              setImages(note.images ?? [])
             }}
           >
             取消
@@ -146,6 +237,7 @@ export function NoteItem({
   return (
     <div className="note-item">
       <div className="note-text">{note.text}</div>
+      <NoteImages images={note.images ?? []} />
       <div className="note-meta">
         <span>{formatNoteTime(note.createdAt)}</span>
         {note.chapterTitle && <span className="note-loc">{note.chapterTitle}</span>}
@@ -157,6 +249,7 @@ export function NoteItem({
             setEditing(true)
             setText(note.text)
             setLoc(fromNote(note))
+            setImages(note.images ?? [])
           }}
         >
           编辑
@@ -171,7 +264,10 @@ export function NoteItem({
   )
 }
 
-/** 按章节分组的笔记列表 */
+/**
+ * 按章节分组的笔记列表。
+ * 每组内部支持拖拽排序（默认还是按时间倒序，拖过才按手动顺序）。
+ */
 export function NoteGroups({
   book,
   notes,
@@ -187,20 +283,98 @@ export function NoteGroups({
   return (
     <div className="note-list">
       {groups.map((g) => (
-        <div key={g.title} className="note-group">
-          <div className="note-group-title">
-            {g.title}
-            <span className="note-group-count">{g.notes.length}</span>
-          </div>
-          {g.notes.map((n) => (
-            <NoteItem
-              key={n.id}
-              book={book}
-              note={n}
-              onUpdate={onUpdate}
-              onError={onError}
-            />
-          ))}
+        <NoteGroupBlock
+          key={g.title}
+          book={book}
+          title={g.title}
+          notes={g.notes}
+          onUpdate={onUpdate}
+          onError={onError}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** 一个章节组，组内笔记可拖拽排序 */
+function NoteGroupBlock({
+  book,
+  title,
+  notes,
+  onUpdate,
+  onError
+}: {
+  book: Book
+  title: string
+  notes: Note[]
+  onUpdate: (book: Book) => void
+  onError: (msg: string) => void
+}) {
+  // 正在被拖动的笔记 id
+  const dragId = useRef<string | null>(null)
+  // 拖动经过的目标位置（显示插入指示线）
+  const [overIndex, setOverIndex] = useState<number | null>(null)
+  // 拖动源的下标（仅用于样式）
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+
+  const handleDrop = async (index: number) => {
+    const id = dragId.current
+    dragId.current = null
+    setDragIndex(null)
+    setOverIndex(null)
+    if (!id) return
+    const ids = notes.map((n) => n.id)
+    const fromIdx = ids.indexOf(id)
+    if (fromIdx < 0) return
+    // 拖到哪个位置就插到哪个位置（占住目标的位置）
+    const next = moveItem(ids, fromIdx, index)
+    if (next.join() === ids.join()) return
+    try {
+      const updated = await window.api.notes.reorder(book.id, next)
+      onUpdate(updated)
+    } catch (err) {
+      onError(err instanceof Error ? err.message : '排序保存失败')
+    }
+  }
+
+  return (
+    <div className="note-group">
+      <div className="note-group-title">
+        {title}
+        <span className="note-group-count">{notes.length}</span>
+      </div>
+      {notes.map((n, i) => (
+        <div
+          key={n.id}
+          className={`note-row ${overIndex === i ? 'drag-over' : ''} ${
+            dragIndex === i ? 'dragging' : ''
+          }`}
+          draggable
+          onDragStart={(e) => {
+            dragId.current = n.id
+            setDragIndex(i)
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', n.id)
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            if (overIndex !== i) setOverIndex(i)
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            void handleDrop(i)
+          }}
+          onDragEnd={() => {
+            dragId.current = null
+            setDragIndex(null)
+            setOverIndex(null)
+          }}
+        >
+          <span className="drag-handle note-drag-handle" title="拖拽排序（仅在本章节内）">
+            ⠿
+          </span>
+          <NoteItem book={book} note={n} onUpdate={onUpdate} onError={onError} />
         </div>
       ))}
     </div>
@@ -222,41 +396,96 @@ export function NoteComposer({
   const [loc, setLoc] = useState<NoteLocDraft>(defaultPositionFor(book))
   // 记住上一次的位置，切换书时重置
   const [lastBookId, setLastBookId] = useState(book.id)
+  const [images, setImages] = useState<string[]>([])
+
   if (lastBookId !== book.id) {
     setLastBookId(book.id)
     setLoc(defaultPositionFor(book))
+    setImages([])
   }
 
   const chapters = book.meta.chapters
 
+  /** 加一张图（data URL，来自粘贴或拖拽） */
+  const addDataUrl = async (dataUrl: string) => {
+    try {
+      const path = await window.api.notes.saveImage(dataUrl)
+      setImages((prev) => [...prev, path])
+    } catch (err) {
+      onError(err instanceof Error ? err.message : '添加图片失败')
+    }
+  }
+
   const add = async () => {
     const text = draft.trim()
-    if (!text) return
+    if (!text && !images.length) return
     try {
-      const updated = await window.api.notes.add(book.id, text, toLocation(loc))
+      const updated = await window.api.notes.add(book.id, text, toLocation(loc), images)
       onUpdate(updated)
       setDraft('')
+      setImages([])
       // 位置保持不变，方便连续记多条
     } catch (err) {
       onError(err instanceof Error ? err.message : '添加笔记失败')
     }
   }
 
+  /** 拖拽图片文件到输入区 */
+  const onDropFiles = async (e: React.DragEvent) => {
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))
+    if (!files.length) return
+    e.preventDefault()
+    try {
+      // 通过 IPC 把文件读成 data URL，再存进缓存
+      const dataUrls = await Promise.all(
+        files.map(
+          (f) =>
+            new Promise<string>((resolve, reject) => {
+              const reader = new FileReader()
+              reader.onload = () => resolve(reader.result as string)
+              reader.onerror = () => reject(new Error('读取图片失败'))
+              reader.readAsDataURL(f)
+            })
+        )
+      )
+      for (const d of dataUrls) await addDataUrl(d)
+    } catch (err) {
+      onError(err instanceof Error ? err.message : '添加图片失败')
+    }
+  }
+
   return (
-    <div className="note-add">
+    <div className="note-add" onDragOver={(e) => e.preventDefault()} onDrop={onDropFiles}>
       <textarea
         className="textarea"
-        placeholder="记下你的想法…"
+        placeholder="记下你的想法…（可以直接粘贴截图）"
         value={draft}
         rows={3}
         onChange={(e) => setDraft(e.target.value)}
+        onPaste={(e) => {
+          if (hasClipboardImage(e, (d) => void addDataUrl(d))) e.preventDefault()
+        }}
       />
-      <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} />
+      <NoteImages images={images} onRemove={(i) => setImages((p) => p.filter((_, j) => j !== i))} />
       <div className="note-add-actions">
-        <button className="btn btn-primary btn-sm" onClick={add} disabled={!draft.trim()}>
+        <button
+          className="btn btn-sm btn-ghost"
+          onClick={async () => {
+            try {
+              const paths = await window.api.notes.pickImages()
+              if (paths.length) setImages((prev) => [...prev, ...paths])
+            } catch (err) {
+              onError(err instanceof Error ? err.message : '选择图片失败')
+            }
+          }}
+        >
+          添加图片
+        </button>
+        <button className="btn btn-primary btn-sm" onClick={add} disabled={!draft.trim() && !images.length}>
           添加笔记
         </button>
       </div>
+      <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} />
     </div>
   )
 }

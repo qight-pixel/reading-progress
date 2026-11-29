@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Book } from '../../../shared/types'
 import { STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
 import { resolvePercent } from '../../../shared/progress'
+import { moveItem } from '../../../shared/tags'
 import { NoteComposer, NoteGroups } from './NoteEditor'
 
 interface Props {
@@ -165,11 +166,8 @@ function NotesBookList({
     const ids = books.map((b) => b.id)
     const fromIdx = ids.indexOf(id)
     if (fromIdx < 0) return
-    // 拖到后面时，目标下标要减一（移除源元素后位置会前移）
-    const target = index > fromIdx ? index - 1 : index
-    const next = [...ids]
-    next.splice(fromIdx, 1)
-    next.splice(target, 0, id)
+    // 拖到哪个位置就插到哪个位置（占住目标的位置）
+    const next = moveItem(ids, fromIdx, index)
     if (next.join() !== ids.join()) onReorder(next)
   }
 

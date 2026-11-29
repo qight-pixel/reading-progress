@@ -63,7 +63,9 @@ export interface NoteGroup {
  * 把笔记按章节分组。
  *
  * 排序规则：
- * - 组内：按创建时间倒序（最新创建的在最上面）。
+ * - 组内：优先按手动排序的 sortOrder（拖拽过的笔记）；
+ *   没拖拽过的排在拖拽过的前面，彼此之间按创建时间倒序。
+ *   组内默认就是时间倒序（最新创建的在最上面）。
  *   用 createdAt 而不是 updatedAt，编辑过笔记不会改变它的位置。
  * - 组间：按该组最新一条笔记的创建时间倒序（最近在读的那章排最上面）。
  */
@@ -85,13 +87,31 @@ export function groupNotes(notes: Note[]): NoteGroup[] {
     if (n.createdAt > g.latestAt) g.latestAt = n.createdAt
   }
 
-  // 组内按创建时间倒序（新的在前）
   for (const g of groups.values()) {
-    g.notes.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    sortGroupNotes(g.notes)
   }
 
   // 分组按最新笔记时间倒序（最近记的那章排最上面）
   return [...groups.values()].sort((a, b) => b.latestAt.localeCompare(a.latestAt))
+}
+
+/**
+ * 组内笔记排序：
+ * - 有 sortOrder 的（手动拖过）按 sortOrder 从小到大
+ * - 没 sortOrder 的排在前面，彼此之间按创建时间倒序
+ */
+function sortGroupNotes(notes: Note[]): void {
+  notes.sort((a, b) => {
+    const ao = a.sortOrder
+    const bo = b.sortOrder
+    // 都有手动序号：按序号排
+    if (ao !== undefined && bo !== undefined) return ao - bo
+    // 只有一边有：没拖过的排前面
+    if (ao === undefined && bo !== undefined) return -1
+    if (ao !== undefined && bo === undefined) return 1
+    // 都没有：按创建时间倒序
+    return b.createdAt.localeCompare(a.createdAt)
+  })
 }
 
 /** 笔记的创建时间格式化 */

@@ -13,11 +13,15 @@ const api: ReadingApi = {
     reveal: (id) => ipcRenderer.invoke('books:reveal', id)
   },
   notes: {
-    add: (bookId, text, location) => ipcRenderer.invoke('notes:add', bookId, text, location),
-    update: (bookId, noteId, text, location) =>
-      ipcRenderer.invoke('notes:update', bookId, noteId, text, location),
+    add: (bookId, text, location, images) =>
+      ipcRenderer.invoke('notes:add', bookId, text, location, images),
+    update: (bookId, noteId, text, location, images) =>
+      ipcRenderer.invoke('notes:update', bookId, noteId, text, location, images),
     remove: (bookId, noteId) => ipcRenderer.invoke('notes:remove', bookId, noteId),
-    reorderBooks: (orderedIds) => ipcRenderer.invoke('notes:reorderBooks', orderedIds)
+    reorderBooks: (orderedIds) => ipcRenderer.invoke('notes:reorderBooks', orderedIds),
+    reorder: (bookId, orderedIds) => ipcRenderer.invoke('notes:reorder', bookId, orderedIds),
+    pickImages: () => ipcRenderer.invoke('notes:pickImages'),
+    saveImage: (dataUrl) => ipcRenderer.invoke('notes:saveImage', dataUrl)
   },
   tags: {
     create: (name, color) => ipcRenderer.invoke('tags:create', name, color),

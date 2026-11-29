@@ -217,6 +217,50 @@ app.whenReady().then(async () => {
     return true;
   })()`)
   await wait(1200)
+
+  // ---- 笔记贴图 ----
+  // 造两张纯色 PNG，通过 IPC 存进缓存，模拟粘贴的图片
+  await js(`(async () => {
+    const api = window.api;
+    const mk = (rgb) => {
+      const c = document.createElement('canvas');
+      c.width = 320; c.height = 200;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 320, 200);
+      g.addColorStop(0, rgb[0]); g.addColorStop(1, rgb[1]);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 320, 200);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText(rgb[2], 26, 112);
+      return c.toDataURL('image/png');
+    };
+    const p1 = await api.notes.saveImage(mk(['#2b6cb0', '#63b3ed', '设计手稿']));
+    const p2 = await api.notes.saveImage(mk(['#975a16', '#f6ad55', '配色参考']));
+    const books = await api.books.list();
+    const b = books.books[0];
+    await api.notes.add(b.id, '这几页的设计稿值得反复看。', { chapterIndex: 1 }, [p1, p2]);
+    return true;
+  })()`)
+  await wait(1500)
+  await js(`window.location.reload(); true`)
+  await wait(2500)
+  // 刷新后要重新打开书籍详情
+  await js(`(() => {
+    const c = document.querySelector('.book-card');
+    c?.click();
+    return true;
+  })()`)
+  await wait(900)
+  await js(`(async () => {
+    const api = window.api;
+    const books = await api.books.list();
+    const b = books.books[0];
+    const ids = books.books[0].notes.filter(n => n.chapterTitle === '第二章').map(n => n.id).reverse();
+    if (ids.length) await api.notes.reorder(b.id, ids);
+    return true;
+  })()`)
+  await wait(1200)
+
   await js(`(() => {
     const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
     b?.click();

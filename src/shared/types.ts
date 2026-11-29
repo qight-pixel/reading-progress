@@ -90,6 +90,17 @@ export interface Note {
   chapterIndex: number
   /** 位置标题快照（自填章节名或目录章节名） */
   chapterTitle?: string
+  /**
+   * 笔记里贴的图片。存的是应用缓存目录里的路径（file://），
+   * 不是原始图片的位置 —— 原始图片移动或删除也不会丢。
+   */
+  images?: string[]
+  /**
+   * 同一章节组内的手动排序序号。
+   * 数字小的排前面；没设置（undefined）的排在有设置的前面，
+   * 同一组内保持时间倒序。
+   */
+  sortOrder?: number
 }
 
 /** 笔记的位置（自填章节名 + 目录章节下标） */

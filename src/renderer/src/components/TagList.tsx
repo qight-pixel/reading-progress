@@ -60,9 +60,8 @@ export function TagList({
     const ids = tags.map((t) => t.id)
     const fromIdx = ids.indexOf(id)
     if (fromIdx < 0) return
-    // 拖到后面时，目标下标要减一（移除源元素后位置会前移）
-    const target = index > fromIdx ? index - 1 : index
-    const next = moveItem(ids, fromIdx, target)
+    // 拖到哪个位置就插到哪个位置（占住目标的位置）
+    const next = moveItem(ids, fromIdx, index)
     if (next.join() !== ids.join()) onReorder(next)
   }
 
