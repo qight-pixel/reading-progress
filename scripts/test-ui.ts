@@ -63,7 +63,6 @@ app.whenReady().then(async () => {
       },
       progress: {
         percent: 0,
-        percentMode: 'manual',
         chapterIndex: -1,
         page: 1
       },
@@ -90,7 +89,7 @@ app.whenReady().then(async () => {
         totalPages: 50,
         chapters: [{ title: '第一章', page: 1 }]
       },
-      progress: { percent: 10, percentMode: 'manual', chapterIndex: -1, page: 1 },
+      progress: { percent: 10, chapterIndex: -1, page: 1 },
       status: 'reading',
       tagIds: [],
       notes: [],
@@ -156,20 +155,15 @@ app.whenReady().then(async () => {
   const cardChapter = await js<string>(`document.querySelector('.chapter-label')?.innerText ?? ''`)
   assert(cardChapter.includes('第三章 造形的要素'), `卡片上显示了自填章节: ${cardChapter}`)
 
-  // ---- 2. 自动百分比 ----
-  // 切到自动模式
-  const switched = await js<boolean>(`
-    (() => {
-      const b = [...document.querySelectorAll('.mode-btn')].find(x => x.textContent.includes('自动'));
-      if (!b) return false;
-      b.click();
-      return true;
-    })()
+  // ---- 2. 进度百分比与页码双向联动 ----
+  const noModeSwitch = await js<boolean>(`
+    ![...document.querySelectorAll('.mode-btn')].find(x => x.textContent.includes('自动') || x.textContent.includes('手动'))
   `)
-  assert(switched, '已切到自动模式')
-  await wait(200)
+  assert(noModeSwitch, '没有「自动 / 手动」切换了，合并成一个块')
+  const sliderEnabled = await js<boolean>(`!document.querySelector('.percent-row input[type=range]').disabled`)
+  assert(sliderEnabled, '进度条一直可以拖动')
 
-  // 改页码为 30 -> 应显示 30%
+  // 改页码为 30 -> 百分比自动跟随
   await js(`
     (() => {
       const input = document.querySelector('.page-row input');
@@ -182,10 +176,6 @@ app.whenReady().then(async () => {
   await wait(300)
   const pctText = await js<string>(`document.querySelector('.percent-row input[type=number]').value`)
   assert(pctText === '30', `页码 30/100 自动推算为 ${pctText}%`)
-  const hint = await js<string>(`document.querySelector('.page-hint')?.innerText ?? ''`)
-  assert(hint.includes('30'), `页码旁提示: ${hint}`)
-  const sliderDisabled = await js<boolean>(`document.querySelector('.percent-row input[type=range]').disabled`)
-  assert(sliderDisabled, '自动模式下百分比滑块被锁定（防止被误改）')
 
   // 保存
   await js(`
@@ -197,7 +187,6 @@ app.whenReady().then(async () => {
   `)
   await wait(800)
   assert(store.get().books[0].progress.percent === 30, `保存后百分比为 ${store.get().books[0].progress.percent}`)
-  assert(store.get().books[0].progress.percentMode === 'auto', '保存后模式为 auto')
   assert(store.get().books[0].progress.page === 30, '保存后页码为 30')
 
   // 改页码 -> 百分比自动跟随
@@ -214,17 +203,20 @@ app.whenReady().then(async () => {
   const pctText2 = await js<string>(`document.querySelector('.percent-row input[type=number]').value`)
   assert(pctText2 === '75', `页码改到 75，百分比自动跟随为 ${pctText2}%`)
 
-  // ---- 3. 手动模式覆盖 ----
+  // ---- 3. 拖动进度条 -> 页码跟着换算 ----
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('.mode-btn')].find(x => x.textContent.includes('手动'));
-      b?.click();
+      const input = document.querySelector('.percent-row input[type=number]');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '50');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()
   `)
-  await wait(200)
-  const sliderEnabled = await js<boolean>(`!document.querySelector('.percent-row input[type=range]').disabled`)
-  assert(sliderEnabled, '手动模式下百分比滑块可编辑')
+  await wait(300)
+  const pageAfterPct = await js<string>(`document.querySelector('.page-row input').value`)
+  assert(pageAfterPct === '50', `百分比 50% 对应页码 ${pageAfterPct}`)
+
   await js(`
     (() => {
       const input = document.querySelector('.percent-row input[type=number]');
@@ -234,7 +226,10 @@ app.whenReady().then(async () => {
       return true;
     })()
   `)
-  await wait(200)
+  await wait(300)
+  const pageAfterPct2 = await js<string>(`document.querySelector('.page-row input').value`)
+  assert(pageAfterPct2 === '13', `百分比 12.5% 对应页码 ${pageAfterPct2}（四舍五入）`)
+
   await js(`
     (() => {
       const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
@@ -244,9 +239,8 @@ app.whenReady().then(async () => {
   `)
   await wait(800)
   const manual = store.get().books[0].progress
-  assert(manual.percent === 12.5, `手动模式保存了 ${manual.percent}%`)
-  assert(manual.percentMode === 'manual', '保存后模式为 manual')
-  assert(manual.page === 75, '页码保留为 75')
+  assert(manual.percent === 12.5, `保存了 ${manual.percent}%`)
+  assert(manual.page === 13, `页码也保存了: ${manual.page}`)
 
   // ---- 4. 笔记 ----
   const noteAdded = await js<boolean>(`
@@ -777,7 +771,7 @@ app.whenReady().then(async () => {
   // 在汇总页里继续添加笔记
   await js(`
     (() => {
-      const ta = document.querySelector('.notes-scroll .note-add textarea');
+      const ta = document.querySelector('.notes-composer-dock .note-add textarea');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
       setter.call(ta, '汇总页新加的笔记');
       ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -787,13 +781,59 @@ app.whenReady().then(async () => {
   await wait(200)
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('.notes-scroll .note-add-actions button')].find(x => x.textContent.includes('添加笔记'));
+      const b = [...document.querySelectorAll('.notes-composer-dock .note-add-actions button')].find(x => x.textContent.includes('添加笔记'));
       b?.click();
       return true;
     })()
   `)
   await wait(900)
   assert(store.get().books[0].notes.length === 4, `汇总页里能继续加笔记，共 ${store.get().books[0].notes.length} 条`)
+
+  // 汇总页：笔记在上面，输入框固定在底部
+  const dockExists = await js<boolean>(`!!document.querySelector('.notes-composer-dock')`)
+  assert(dockExists, '输入框固定在底部（notes-composer-dock）')
+  const composerInsideScroll = await js<boolean>(`
+    !!document.querySelector('.notes-scroll .note-add')
+  `)
+  assert(!composerInsideScroll, '输入框不在可滚动区域里')
+  // 笔记列表在滚动区，输入框在它下面
+  const order = await js<string>(`
+    (() => {
+      const main = document.querySelector('.notes-main');
+      const kids = [...main.children].map(c => c.className);
+      return kids.join(' | ');
+    })()
+  `)
+  console.log('  汇总页结构:', order)
+  assert(
+    order.indexOf('notes-scroll') < order.indexOf('notes-composer-dock'),
+    '笔记列表在输入框上面'
+  )
+
+  // ---- 图片点击放大 ----
+  const lightboxBefore = await js<boolean>(`!!document.querySelector('.lightbox')`)
+  assert(!lightboxBefore, '一开始没有灯箱')
+  await js(`
+    (() => {
+      const img = document.querySelector('.notes-scroll .note-image img');
+      if (!img) return false;
+      img.click();
+      return true;
+    })()
+  `)
+  await wait(500)
+  const lightboxShown = await js<boolean>(`!!document.querySelector('.lightbox')`)
+  assert(lightboxShown, '点击图片后弹出放大预览')
+  const lightboxSrc = await js<string>(`document.querySelector('.lightbox-img')?.src ?? ''`)
+  assert(lightboxSrc.startsWith('data:image/'), '灯箱里显示的是大图')
+  // 按 Esc 关闭
+  await js(`
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    true
+  `)
+  await wait(400)
+  const lightboxGone = await js<boolean>(`!document.querySelector('.lightbox')`)
+  assert(lightboxGone, '按 Esc 关闭了放大预览')
 
   // 汇总页左侧：拖拽排序（不再是分类排序按钮）
   const sortBtns = await js<number>(`

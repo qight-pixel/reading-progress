@@ -47,19 +47,10 @@ export interface BookMeta {
   chapters: Chapter[]
 }
 
-/**
- * 进度百分比的来源：
- * - auto：根据「当前页码 / 总页数」自动计算
- * - manual：用户手动设定，不随页码变化
- */
-export type PercentMode = 'auto' | 'manual'
-
 /** 阅读进度记录 */
 export interface ProgressRecord {
   /** 进度百分比 0-100 */
   percent: number
-  /** 百分比来源模式 */
-  percentMode: PercentMode
   /** 当前所在章节索引（对应 chapters 数组下标，-1 表示未知） */
   chapterIndex: number
   /** 当前章节标题的冗余快照，章节列表变动时仍可显示 */

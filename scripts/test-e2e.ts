@@ -9,7 +9,7 @@ import { parseBook } from '../src/main/parser/index'
 import { createBook, formatOf } from '../src/main/book'
 import { store } from '../src/main/store'
 import { saveCover, readCover } from '../src/main/covers'
-import { computeAutoPercent, resolvePercent, currentChapterName } from '../src/shared/progress'
+import { computeAutoPercent, computePageFromPercent, resolvePercent, currentChapterName } from '../src/shared/progress'
 import { sortTags } from '../src/shared/tags'
 
 function assert(cond: boolean, msg: string): void {
@@ -63,7 +63,6 @@ async function main(): Promise<void> {
   const updated = store.mutate((d) => {
     const b = d.books.find((x) => x.id === target.id)!
     b.progress.percent = 42.5
-    b.progress.percentMode = 'manual'
     b.progress.chapterIndex = chapterIdx
     b.progress.chapterTitle = b.meta.chapters[chapterIdx].title
     b.status = 'reading'
@@ -77,7 +76,7 @@ async function main(): Promise<void> {
   )
   assert(updated.status === 'reading', '状态已保存')
 
-  console.log('\n### 4. 自动百分比（页码推算）###')
+  console.log('\n### 4. 百分比与页码联动 ###')
   const total = target.meta.totalPages ?? 0
   console.log(`  · 总页数: ${total}`)
   assert(computeAutoPercent(50, 200) === 25, 'computeAutoPercent(50/200) = 25')
@@ -85,22 +84,13 @@ async function main(): Promise<void> {
   assert(computeAutoPercent(undefined, 200) === undefined, '没有页码时返回 undefined')
   assert(computeAutoPercent(50, undefined) === undefined, '没有总页数时返回 undefined')
   assert(computeAutoPercent(300, 200) === 100, '超出总页数时夹到 100')
+  assert(computePageFromPercent(25, 200) === 50, 'computePageFromPercent(25%, 200) = 50')
+  assert(computePageFromPercent(12.5, 100) === 13, 'computePageFromPercent(12.5%, 100) = 13（四舍五入）')
+  assert(computePageFromPercent(100, 200) === 200, '100% 对应最后一页')
+  assert(computePageFromPercent(50, 0) === 1, '没有总页数时返回 1')
   assert(
-    resolvePercent({ percent: 10, percentMode: 'auto', chapterIndex: -1, page: 50 }, 200) === 25,
-    'auto 模式下按页码推算'
-  )
-  assert(
-    resolvePercent({ percent: 10, percentMode: 'manual', chapterIndex: -1, page: 50 }, 200) === 10,
-    'manual 模式下用手动值'
-  )
-  assert(
-    resolvePercent({ percent: 10, percentMode: 'auto', chapterIndex: -1 }, undefined) === 10,
-    'auto 模式但缺总页数时退回手动值'
-  )
-  assert(
-    resolvePercent({ percent: 10, percentMode: 'auto', chapterIndex: -1, page: 50 }, undefined) ===
-      10,
-    'auto 模式但缺总页数时退回手动值'
+    resolvePercent({ percent: 12.5, chapterIndex: -1, page: 13 }, 200) === 12.5,
+    '存下来的百分比就是最终值（不被页码反推覆盖）'
   )
 
   console.log('\n### 5. 自填章节 ###')
@@ -262,20 +252,29 @@ async function main(): Promise<void> {
   const raw = JSON.parse(readFileSync(dataFile, 'utf-8'))
   assert(raw.books.length === added.length, `磁盘上书籍数: ${raw.books.length}`)
   assert(raw.books[0].cover.startsWith('file://'), '磁盘上封面是路径而非 data URL')
-  assert(raw.version === 4, `数据版本已升级到 ${raw.version}`)
+  assert(raw.version === 5, `数据版本已升级到 ${raw.version}`)
   assert(Array.isArray(raw.books[0].notes), '磁盘上 notes 是数组')
   assert(Array.isArray(raw.tagOrder), '磁盘上 tagOrder 是数组')
   assert(Array.isArray(raw.notesBookOrder), '磁盘上 notesBookOrder 是数组')
-  assert(raw.books[0].progress.percentMode !== undefined, '磁盘上 percentMode 已补齐')
+  assert(raw.books[0].progress.percent !== undefined, '磁盘上 percent 有值')
   console.log(`  数据文件大小: ${readFileSync(dataFile, 'utf-8').length} 字节`)
 
   console.log('\n### 9. 老数据迁移 ###')
   const { migrateProgress } = await import('../src/shared/progress')
   const legacy = migrateProgress({ percent: 33, chapterIndex: 2, page: 10 })
-  assert(legacy.percentMode === 'manual', '老数据（无 percentMode）默认为手动模式')
   assert(legacy.percent === 33, '老数据的百分比保留')
   assert(legacy.chapterIndex === 2, '老数据的章节索引保留')
   assert(legacy.customChapter === undefined, '老数据没有自填章节')
+  assert(
+    (legacy as any).percentMode === undefined,
+    'percentMode 字段已彻底移除'
+  )
+  // 老版本 auto 模式的书，迁移时按页码重新算一次百分比
+  const legacyAuto = migrateProgress(
+    { percent: 10, percentMode: 'auto', chapterIndex: -1, page: 50 },
+    200
+  )
+  assert(legacyAuto.percent === 25, `老 auto 模式按页码重算为 ${legacyAuto.percent}%`)
 
   console.log('\n### 10. 格式判定 ###')
   assert(formatOf('/x/a.pdf') === 'pdf', 'PDF 识别')
@@ -294,7 +293,7 @@ async function main(): Promise<void> {
           format: 'epub',
           status: 'reading',
           meta: { title: id, author: '', chapters: [] },
-          progress: { percent: 0, percentMode: 'manual', chapterIndex: -1 },
+          progress: { percent: 0, chapterIndex: -1 },
           tagIds: [],
           notes: [],
           addedAt: new Date().toISOString(),

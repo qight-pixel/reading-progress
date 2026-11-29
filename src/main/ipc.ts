@@ -98,8 +98,11 @@ export function registerIpc(): void {
         next.chapterTitle = book.meta.chapters[next.chapterIndex].title
       }
 
-      // 自动模式下用「页码 / 总页数」推算百分比
-      next.percent = resolvePercent(next, book.meta.totalPages)
+      // 渲染层已经算好并传了 percent，这里不覆盖它，
+      // 否则手动拖动的进度条会被页码反推的值盖掉。
+      if (patch.percent === undefined) {
+        next.percent = resolvePercent(next, book.meta.totalPages)
+      }
 
       book.progress = next
       book.updatedAt = new Date().toISOString()

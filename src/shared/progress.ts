@@ -1,4 +1,4 @@
-import type { Book, PercentMode, ProgressRecord } from './types'
+import type { Book, ProgressRecord } from './types'
 
 /**
  * 根据页码和总页数计算进度百分比。
@@ -12,35 +12,45 @@ export function computeAutoPercent(page?: number, totalPages?: number): number |
 }
 
 /**
- * 根据当前模式和页码算出最终百分比。
- * auto 模式下用页码推算；推算不出来时退回已存的百分比。
+ * 根据页码反推当前页码。
+ * 拖动进度条时用：百分比 -> 页码。
  */
-export function resolvePercent(progress: ProgressRecord, totalPages?: number): number {
-  if (progress.percentMode === 'auto') {
-    const auto = computeAutoPercent(progress.page, totalPages)
-    if (auto !== undefined) return auto
-  }
-  return progress.percent
-}
-
-/** 进度百分比是否是自动推算出来的 */
-export function isAutoPercent(progress: ProgressRecord): boolean {
-  return progress.percentMode === 'auto'
+export function computePageFromPercent(percent: number, totalPages: number): number {
+  if (!totalPages || totalPages <= 0) return 1
+  return Math.max(1, Math.min(totalPages, Math.round((percent / 100) * totalPages)))
 }
 
 /**
- * 把旧的进度数据升级到当前结构：
- * - 补上 percentMode（旧的没有这个字段，一律视为手动）
+ * 进度百分比。
+ *
+ * 存下来的 percent 就是最终值 —— 界面里百分比和页码是双向联动的
+ * （拖滑块会换算页码，改页码会换算百分比），保存时已经算好了。
+ * 这里直接返回，避免把用户手动拖出来的值（比如 12.5%）又被推算覆盖掉。
  */
-export function migrateProgress(raw: any): ProgressRecord {
-  const mode: PercentMode = raw?.percentMode === 'auto' ? 'auto' : 'manual'
+export function resolvePercent(progress: ProgressRecord, _totalPages?: number): number {
+  return progress.percent
+}
+
+/**
+ * 把旧的进度数据升级到当前结构。
+ *
+ * 老数据里的 percentMode 字段不再使用（进度改为百分比和页码双向联动），
+ * 但老版本里 percentMode === 'auto' 的书，percent 是由页码推算出来的，
+ * 迁移时按页码重新算一次，免得显示成过期的值。
+ */
+export function migrateProgress(raw: any, totalPages?: number): ProgressRecord {
+  const percent = typeof raw?.percent === 'number' ? raw.percent : 0
+  const page = typeof raw?.page === 'number' ? raw.page : undefined
+
+  // 老版本把总页数存在 meta 上，迁移时从外面传进来
+  const auto = raw?.percentMode === 'auto' ? computeAutoPercent(page, totalPages) : undefined
+
   return {
-    percent: typeof raw?.percent === 'number' ? raw.percent : 0,
-    percentMode: mode,
+    percent: auto ?? percent,
     chapterIndex: typeof raw?.chapterIndex === 'number' ? raw.chapterIndex : -1,
     chapterTitle: raw?.chapterTitle,
     customChapter: raw?.customChapter,
-    page: typeof raw?.page === 'number' ? raw.page : undefined,
+    page,
     lastReadAt: raw?.lastReadAt,
     secondsSpent: typeof raw?.secondsSpent === 'number' ? raw.secondsSpent : 0
   }

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Book, Note } from '../../../shared/types'
 import { moveItem } from '../../../shared/tags'
+import { ImageLightbox } from './ImageLightbox'
 import {
   defaultPositionFor,
   formatNoteTime,
@@ -78,24 +79,34 @@ function NoteImages({
   images: string[]
   onRemove?: (index: number) => void
 }) {
+  // 正在放大查看的图片
+  const [zoomed, setZoomed] = useState<string | null>(null)
   if (!images.length) return null
   return (
-    <div className="note-images">
-      {images.map((src, i) => (
-        <div key={`${src}-${i}`} className="note-image">
-          <img src={src} alt="笔记图片" />
-          {onRemove && (
-            <button
-              className="note-image-remove"
-              onClick={() => onRemove(i)}
-              title="移除这张图片"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-      ))}
-    </div>
+    <>
+      <div className="note-images">
+        {images.map((src, i) => (
+          <div key={`${src}-${i}`} className="note-image">
+            <img
+              src={src}
+              alt="笔记图片"
+              title="点击放大查看"
+              onClick={() => setZoomed(src)}
+            />
+            {onRemove && (
+              <button
+                className="note-image-remove"
+                onClick={() => onRemove(i)}
+                title="移除这张图片"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {zoomed && <ImageLightbox src={zoomed} onClose={() => setZoomed(null)} />}
+    </>
   )
 }
 

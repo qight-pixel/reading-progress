@@ -7,7 +7,6 @@ import type {
   Note,
   NotePosition,
   ParsedMeta,
-  PercentMode,
   ProgressRecord,
   ReadingStatus,
   Tag
@@ -79,7 +78,6 @@ export type {
   Note,
   NotePosition,
   ParsedMeta,
-  PercentMode,
   ProgressRecord,
   ReadingStatus,
   Tag

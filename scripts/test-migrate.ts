@@ -1,7 +1,7 @@
 /**
  * 迁移验证（开发用）：
  * 把一份 v1 的老数据放进临时 userData，跑一遍 store 的加载 + 写回，
- * 确认 percentMode / notes 被正确补齐，且原有数据不丢。
+ * 确认 notes / tagOrder 被正确补齐，且原有数据不丢。
  */
 import { readFileSync } from 'fs'
 import { app } from 'electron'
@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   for (const b of data.books) {
     const p = b.progress
     console.log(`\n《${b.meta.title.slice(0, 24)}》`)
-    console.log(`  percent=${p.percent} mode=${p.percentMode} chapter=${p.chapterTitle ?? '—'}`)
+    console.log(`  percent=${p.percent} chapter=${p.chapterTitle ?? '—'}`)
     console.log(`  notes=${Array.isArray(b.notes) ? b.notes.length : 'MISSING'} tagIds=${b.tagIds.length}`)
   }
 

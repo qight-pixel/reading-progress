@@ -4,7 +4,8 @@ import { join } from 'path'
 import type { AppData, Book, Note } from '../shared/types'
 import { migrateProgress } from '../shared/progress'
 
-const DATA_VERSION = 4
+// v5: 移除 progress.percentMode（进度改为百分比与页码双向联动）
+const DATA_VERSION = 5
 
 function emptyData(): AppData {
   return { version: DATA_VERSION, books: [], tags: [], tagOrder: [], notesBookOrder: [] }
@@ -29,7 +30,7 @@ function migrateNote(raw: any): Note {
 
 /**
  * 把读到的原始数据升级到当前结构。
- * 老版本没有 percentMode / notes / tagOrder 字段，需要补齐，
+ * 老版本没有 notes / tagOrder / notesBookOrder 字段，需要补齐，
  * 否则渲染层读到 undefined 会崩。
  */
 function migrate(raw: any): AppData {
@@ -39,7 +40,7 @@ function migrate(raw: any): AppData {
   const books: Book[] = Array.isArray(raw.books) ? raw.books : []
   const migratedBooks = books.map((b: any) => ({
     ...b,
-    progress: migrateProgress(b?.progress),
+    progress: migrateProgress(b?.progress, b?.meta?.totalPages),
     notes: Array.isArray(b?.notes) ? b.notes.map(migrateNote) : [],
     tagIds: Array.isArray(b?.tagIds) ? b.tagIds : [],
     lastNotePosition: b?.lastNotePosition ?? undefined

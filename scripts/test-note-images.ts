@@ -57,7 +57,7 @@ async function main(): Promise<void> {
       filePath: '/tmp/x.pdf',
       format: 'pdf',
       meta: { title: '带图的书', author: '', chapters: [] },
-      progress: { percent: 0, percentMode: 'manual', chapterIndex: -1 },
+      progress: { percent: 0, chapterIndex: -1 },
       status: 'reading',
       tagIds: [],
       notes: [],

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Book, BookMeta, PercentMode, ReadingStatus, Tag } from '../../../shared/types'
+import type { Book, BookMeta, ReadingStatus, Tag } from '../../../shared/types'
 import { READING_STATUSES, STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
-import { computeAutoPercent, currentChapterName } from '../../../shared/progress'
+import { computeAutoPercent, computePageFromPercent, currentChapterName } from '../../../shared/progress'
 import { NoteComposer, NoteGroups } from './NoteEditor'
 import type { ReaderKind } from '../../../shared/api'
 
@@ -29,7 +29,6 @@ interface ProgressForm {
   title: string
   author: string
   percent: number
-  percentMode: PercentMode
   chapterIndex: number
   customChapter: string
   page: number
@@ -41,8 +40,9 @@ function formOf(book: Book): ProgressForm {
   return {
     title: book.meta.title,
     author: book.meta.author,
+    // 存下来的百分比和页码都原样显示，
+    // 只有用户改动其中一个时才会触发换算，避免老数据被悄悄改掉
     percent: book.progress.percent,
-    percentMode: book.progress.percentMode,
     chapterIndex: book.progress.chapterIndex,
     customChapter: book.progress.customChapter ?? '',
     page: book.progress.page ?? 1,
@@ -50,18 +50,16 @@ function formOf(book: Book): ProgressForm {
   }
 }
 
-/** 比较两个表单是否有差异（只看真正会被保存的字段） */
+/** 比较两个表单是否有差异 */
 function formChanged(a: ProgressForm, b: ProgressForm): boolean {
   return (
     a.title.trim() !== b.title.trim() ||
     a.author.trim() !== b.author.trim() ||
-    a.percentMode !== b.percentMode ||
     a.chapterIndex !== b.chapterIndex ||
     a.customChapter.trim() !== b.customChapter.trim() ||
     a.page !== b.page ||
     a.totalPages !== b.totalPages ||
-    // 手动模式下百分比才需要单独比
-    (a.percentMode === 'manual' && a.percent !== b.percent)
+    a.percent !== b.percent
   )
 }
 
@@ -95,10 +93,40 @@ export function BookDetail({
   /** 是否被改动过 —— 决定要不要显示「保存 / 取消」 */
   const dirty = formChanged(form, formOf(book))
 
-  /** auto 模式下，页码变化实时推算百分比 */
-  const autoPercent = computeAutoPercent(form.page, form.totalPages)
-  const displayPercent =
-    form.percentMode === 'auto' ? (autoPercent ?? form.percent) : form.percent
+  /**
+   * 拖动进度条改百分比。
+   * 如果填了总页数，页码跟着百分比一起算出来。
+   */
+  const setPercent = (percent: number) => {
+    const p = Math.max(0, Math.min(100, percent))
+    setForm((prev) => {
+      if (!prev.totalPages || prev.totalPages <= 0) return { ...prev, percent: p }
+      const page = computePageFromPercent(p, prev.totalPages)
+      return { ...prev, percent: p, page }
+    })
+  }
+
+  /**
+   * 改页码。
+   * 如果填了总页数，百分比跟着页码一起算出来。
+   */
+  const setPage = (page: number) => {
+    setForm((prev) => {
+      const clamped = Math.max(1, prev.totalPages ? Math.min(prev.totalPages, page) : page)
+      const pct = computeAutoPercent(clamped, prev.totalPages)
+      return { ...prev, page: clamped, percent: pct ?? prev.percent }
+    })
+  }
+
+  /** 改总页数，页码不能超过它 */
+  const setTotalPages = (totalPages: number) => {
+    setForm((prev) => {
+      const total = Math.max(0, totalPages)
+      const page = total > 0 ? Math.min(prev.page || 1, total) : prev.page
+      const pct = computeAutoPercent(page, total)
+      return { ...prev, totalPages: total, page, percent: pct ?? prev.percent }
+    })
+  }
 
   /** 恢复成当前保存的值 */
   const revert = () => setForm(formOf(book))
@@ -112,8 +140,7 @@ export function BookDetail({
       }
       await window.api.books.updateMeta(book.id, metaPatch)
       const updated = await window.api.books.updateProgress(book.id, {
-        percent: form.percentMode === 'auto' ? (autoPercent ?? form.percent) : form.percent,
-        percentMode: form.percentMode,
+        percent: form.percent,
         chapterIndex: form.chapterIndex,
         customChapter: form.customChapter.trim() || undefined,
         page: form.page || undefined,
@@ -230,34 +257,34 @@ export function BookDetail({
           <h3 className="section-title">阅读进度</h3>
 
           <div className="progress-editor">
-            {/* 百分比模式 */}
-            <div className="field">
-              <label className="field-label">进度计算方式</label>
-              <div className="mode-switch">
-                <button
-                  className={`mode-btn ${form.percentMode === 'auto' ? 'active' : ''}`}
-                  onClick={() => set('percentMode', 'auto')}
-                >
-                  自动（页码推算）
-                </button>
-                <button
-                  className={`mode-btn ${form.percentMode === 'manual' ? 'active' : ''}`}
-                  onClick={() => set('percentMode', 'manual')}
-                >
-                  手动
-                </button>
-              </div>
-              {form.percentMode === 'auto' && !form.totalPages && (
-                <div className="field-hint warn">这本书没有总页数，无法自动推算，请填写总页数</div>
-              )}
-            </div>
-
-            {/* 页码 */}
+            {/* 百分比 + 页码：合在一起，双向联动 */}
             <div className="field">
               <label className="field-label">
-                当前页码 / 总页数
-                <span className="field-hint-inline">（自填）</span>
+                阅读进度
+                <span className="field-hint-inline">（拖动滑块或改页码都行）</span>
               </label>
+              <div className="percent-row">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  value={form.percent}
+                  onChange={(e) => setPercent(Number(e.target.value))}
+                  className="slider"
+                />
+                <input
+                  type="number"
+                  className="input input-num"
+                  value={form.percent}
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  onChange={(e) => setPercent(Number(e.target.value))}
+                />
+                <span className="percent-unit">%</span>
+              </div>
+
               <div className="page-row">
                 <input
                   type="number"
@@ -265,7 +292,7 @@ export function BookDetail({
                   value={form.page || ''}
                   min={1}
                   placeholder="当前页"
-                  onChange={(e) => set('page', Number(e.target.value))}
+                  onChange={(e) => setPage(Number(e.target.value))}
                 />
                 <span className="page-sep">/</span>
                 <input
@@ -274,63 +301,26 @@ export function BookDetail({
                   value={form.totalPages || ''}
                   min={1}
                   placeholder="总页数"
-                  onChange={(e) => set('totalPages', Number(e.target.value))}
+                  onChange={(e) => setTotalPages(Number(e.target.value))}
                 />
-                {form.percentMode === 'auto' && (
-                  <span className="page-hint">
-                    {autoPercent !== undefined ? `≈ ${autoPercent}%` : '—'}
-                  </span>
-                )}
+                <span className="page-hint">
+                  {form.totalPages > 0
+                    ? '拖动滑块会同步换算页码'
+                    : '填了总页数就能自动换算'}
+                </span>
               </div>
+
+              <div className="quick-buttons">
+                {[10, 25, 50, 75, 100].map((p) => (
+                  <button key={p} className="btn btn-sm" onClick={() => setPercent(p)}>
+                    {p}%
+                  </button>
+                ))}
+              </div>
+
               {book.format === 'epub' && (
                 <div className="field-hint">
-                  EPUB 没有真实页码，总页数需要自己填；不填则无法自动推算
-                </div>
-              )}
-            </div>
-
-            {/* 百分比 */}
-            <div className="field">
-              <label className="field-label">
-                进度百分比
-                {form.percentMode === 'auto' && (
-                  <span className="field-hint-inline">（由页码自动推算，改页码即可）</span>
-                )}
-              </label>
-              <div className="percent-row">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  value={displayPercent}
-                  onChange={(e) => set('percent', Number(e.target.value))}
-                  className="slider"
-                  disabled={form.percentMode === 'auto'}
-                />
-                <input
-                  type="number"
-                  className="input input-num"
-                  value={displayPercent}
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  onChange={(e) => set('percent', Number(e.target.value))}
-                  disabled={form.percentMode === 'auto'}
-                />
-                <span className="percent-unit">%</span>
-              </div>
-              {form.percentMode === 'manual' && (
-                <div className="quick-buttons">
-                  {[10, 25, 50, 75, 100].map((p) => (
-                    <button
-                      key={p}
-                      className="btn btn-sm"
-                      onClick={() => set('percent', p)}
-                    >
-                      {p}%
-                    </button>
-                  ))}
+                  EPUB 没有真实页码，总页数需要自己填；不填就只能手动调百分比
                 </div>
               )}
             </div>

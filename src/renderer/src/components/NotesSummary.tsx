@@ -117,17 +117,20 @@ export function NotesSummary({
           )}
 
           <div className="notes-scroll">
-            <NoteComposer book={book} onUpdate={onUpdate} onError={onError} />
-
             {notes.length === 0 ? (
               <div className="empty">
                 <div className="empty-icon">✎</div>
                 <p className="empty-title">这本书还没有笔记</p>
-                <p className="empty-sub">在上面写下你的第一条笔记</p>
+                <p className="empty-sub">在下面写下你的第一条笔记</p>
               </div>
             ) : (
               <NoteGroups book={book} notes={notes} onUpdate={onUpdate} onError={onError} />
             )}
+          </div>
+
+          {/* 输入框固定在底部，往上翻笔记时也一直能看见 */}
+          <div className="notes-composer-dock">
+            <NoteComposer book={book} onUpdate={onUpdate} onError={onError} />
           </div>
         </main>
       </div>
