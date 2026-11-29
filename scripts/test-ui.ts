@@ -49,6 +49,7 @@ app.whenReady().then(async () => {
   store.mutate((d) => {
     d.books.push({
       id: 'ui-test-book',
+      kind: 'ebook',
       filePath: '/tmp/fake.pdf',
       format: 'pdf',
       meta: {
@@ -81,6 +82,7 @@ app.whenReady().then(async () => {
     // 再造第二本书，用来测汇总页左侧的拖拽排序
     d.books.push({
       id: 'ui-test-book-2',
+      kind: 'ebook',
       filePath: '/tmp/fake2.pdf',
       format: 'pdf',
       meta: {
@@ -97,6 +99,34 @@ app.whenReady().then(async () => {
       updatedAt: now
     })
     d.notesBookOrder = ['ui-test-book', 'ui-test-book-2']
+
+    // 纸质书：没有文件，只记页码
+    d.books.push({
+      id: 'ui-test-paper',
+      kind: 'paper',
+      meta: { title: '纸质测试书', author: '纸书作者', chapters: [] },
+      progress: { percent: 0, chapterIndex: -1, page: 1 },
+      status: 'reading',
+      tagIds: [],
+      notes: [],
+      addedAt: now,
+      updatedAt: now
+    })
+
+    // 网课：记「已看 / 总量」，单位自己定
+    d.books.push({
+      id: 'ui-test-web',
+      kind: 'web',
+      url: 'https://example.com/course',
+      progressUnit: '集',
+      meta: { title: '网课测试', author: '', chapters: [] },
+      progress: { percent: 0, chapterIndex: -1, page: undefined, current: 12, total: 40 },
+      status: 'reading',
+      tagIds: [],
+      notes: [],
+      addedAt: now,
+      updatedAt: now
+    })
   })
 
   await win.loadFile(join(__dirname, '../out/renderer/index.html'))
@@ -927,7 +957,7 @@ app.whenReady().then(async () => {
   await js(`document.querySelector('.detail-header button').click(); true`) // 关闭详情
   await wait(400)
   const booksBefore = store.get().books.length
-  assert(booksBefore === 2, `删除前有 ${booksBefore} 本书`)
+  assert(booksBefore === 4, `删除前有 ${booksBefore} 本书`)
   const hasDelete = await js<boolean>(`!!document.querySelector('.card-delete')`)
   assert(hasDelete, '卡片上有删除按钮')
   // 第一次点击：进入确认状态
@@ -938,7 +968,291 @@ app.whenReady().then(async () => {
   // 第二次点击：真正删除
   await js(`document.querySelector('.card-delete').click(); true`)
   await wait(900)
-  assert(store.get().books.length === 1, `书籍已删除，剩余 ${store.get().books.length} 本`)
+  assert(store.get().books.length === 3, `书籍已删除，剩余 ${store.get().books.length} 本`)
+
+  // ---- 12. 纸质书与网课 ----
+  console.log('\n### 纸质书与网课 ###')
+
+  // 打开详情前先关掉可能开着的浮层
+  await js(`document.querySelector('.detail-header button')?.click(); true`)
+  await wait(300)
+
+  // 找到纸质书卡片（按标题）
+  const openPaper = await js<boolean>(`
+    (() => {
+      const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('纸质测试书'));
+      if (!card) return false;
+      card.click();
+      return true;
+    })()
+  `)
+  assert(openPaper, '找到了纸质书卡片')
+  await wait(700)
+
+  const paperTitle = await js<string>(`document.querySelector('.detail-header-title')?.innerText ?? ''`)
+  assert(paperTitle.includes('纸质书'), `详情标题标了类型：${paperTitle}`)
+  const paperHasReader = await js<boolean>(`!!document.querySelector('.reader-buttons')`)
+  assert(!paperHasReader, '纸质书没有「用阅读器打开」按钮')
+  const paperHint = await js<string>(`document.querySelector('.detail-actions-hint')?.innerText ?? ''`)
+  assert(paperHint.includes('纸质书'), `纸质书有说明：${paperHint}`)
+
+  // 纸质书可以填页码（先填总页数，才能换算百分比）
+  await js(`
+    (() => {
+      const inputs = document.querySelectorAll('.page-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inputs[1], '100');
+      inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  await js(`
+    (() => {
+      const input = document.querySelector('.page-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '42');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  const paperPct = await js<string>(`document.querySelector('.percent-row input[type=number]').value`)
+  assert(paperPct === '42', `纸质书改页码联动百分比：${paperPct}%`)
+
+  // 切到网课
+  await js(`document.querySelector('.detail-header button').click(); true`)
+  await wait(400)
+  const openWeb = await js<boolean>(`
+    (() => {
+      const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('网课测试'));
+      if (!card) return false;
+      card.click();
+      return true;
+    })()
+  `)
+  assert(openWeb, '找到了网课卡片')
+  await wait(700)
+
+  const webTitle = await js<string>(`document.querySelector('.detail-header-title')?.innerText ?? ''`)
+  assert(webTitle.includes('网课'), `详情标题标了类型：${webTitle}`)
+  const webHasOpenUrl = await js<boolean>(`
+    [...document.querySelectorAll('.detail-actions button')].some(b => b.textContent.includes('打开网页'))
+  `)
+  assert(webHasOpenUrl, '网课有「打开网页」按钮')
+  const webHasReader = await js<boolean>(`!!document.querySelector('.reader-buttons')`)
+  assert(!webHasReader, '网课没有「用阅读器打开」按钮')
+
+  // 网课显示「已看 / 总量 + 单位」（输入框的值要用 value 读，不是 innerText）
+  const ratioValues = await js<string[]>(`
+    [...document.querySelectorAll('.page-row input')].map(i => i.value)
+  `)
+  assert(ratioValues[0] === '12', `网课显示已看 ${ratioValues[0]}`)
+  assert(ratioValues[1] === '40', `网课显示总量 ${ratioValues[1]}`)
+  assert(ratioValues[2] === '集', `网课显示单位 ${ratioValues[2]}`)
+
+  // 改「已看」-> 百分比跟着变
+  await js(`
+    (() => {
+      const input = document.querySelector('.page-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '20');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  const webPct = await js<string>(`document.querySelector('.percent-row input[type=number]').value`)
+  assert(webPct === '50', `已看 20/40 = ${webPct}%`)
+
+  // 拖滑块 -> 「已看」跟着变
+  await js(`
+    (() => {
+      const input = document.querySelector('.percent-row input[type=number]');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '25');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  const webCurrent = await js<string>(`document.querySelector('.page-row input').value`)
+  assert(webCurrent === '10', `25% 对应已看 ${webCurrent}`)
+
+  // 保存
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  const webSaved = store.get().books.find((b) => b.id === 'ui-test-web')!
+  assert(webSaved.progress.current === 10, `保存了已看 ${webSaved.progress.current}`)
+  assert(webSaved.progress.total === 40, `保存了总量 ${webSaved.progress.total}`)
+  assert(webSaved.progress.percent === 25, `保存了百分比 ${webSaved.progress.percent}`)
+  assert(webSaved.progressUnit === '集', `保存了单位 ${webSaved.progressUnit}`)
+
+  // 改单位也要能存下来
+  await js(`
+    (() => {
+      const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('网课测试'));
+      card?.click();
+      return true;
+    })()
+  `)
+  await wait(700)
+  await js(`
+    (() => {
+      const input = [...document.querySelectorAll('.page-row input')].find(i => i.classList.contains('input-unit'));
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '讲');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-buttons button')].find(x => x.textContent.includes('保存'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  const unitSaved = store.get().books.find((b) => b.id === 'ui-test-web')!
+  assert(unitSaved.progressUnit === '讲', `改了单位存成 ${unitSaved.progressUnit}`)
+
+  // 网课卡片上显示「已看 / 总量」
+  await js(`document.querySelector('.detail-header button').click(); true`)
+  await wait(500)
+  const cardRatio = await js<string>(`
+    (() => {
+      const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('网课测试'));
+      return card?.querySelector('.chapter-label')?.innerText ?? '';
+    })()
+  `)
+  assert(cardRatio.includes('10') && cardRatio.includes('40'), `卡片显示已看/总量：${cardRatio}`)
+
+  // ---- 13. 添加弹窗有三个类型 ----
+  console.log('\n### 添加弹窗 ###')
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加书籍'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(600)
+  const addTabs = await js<string[]>(`
+    [...document.querySelectorAll('.add-tab')].map(b => b.innerText)
+  `)
+  assert(addTabs.length === 3, `弹窗有三个类型标签：${addTabs.join(' / ')}`)
+  assert(
+    addTabs.some((t) => t.includes('电子书')) &&
+      addTabs.some((t) => t.includes('纸质书')) &&
+      addTabs.some((t) => t.includes('网课')),
+    `三个类型都在：${addTabs.join(' / ')}`
+  )
+
+  // 切到纸质书页签
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('纸质书'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(300)
+  const paperInputs = await js<number>(`document.querySelectorAll('.add-modal .modal-body input').length`)
+  assert(paperInputs >= 2, `纸质书页签有书名和作者输入框（${paperInputs} 个输入框）`)
+
+  // 切到网课页签
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('网课'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(300)
+  const hasFetch = await js<boolean>(`
+    [...document.querySelectorAll('.add-modal button')].some(b => b.textContent.includes('抓标题'))
+  `)
+  assert(hasFetch, '网课页签有「抓标题」按钮')
+  const urlPlaceholder = await js<string>(`
+    document.querySelector('.add-modal .modal-body input')?.placeholder ?? ''
+  `)
+  assert(urlPlaceholder.includes('http'), `网课第一个输入框是网址：${urlPlaceholder}`)
+
+  // 填网址和标题，添加
+  await js(`
+    (() => {
+      const inputs = document.querySelectorAll('.add-modal .modal-body input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inputs[0], 'https://example.org/my-course');
+      inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(inputs[1], '我的网课');
+      inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.add-modal .modal-footer button')].find(x => x.textContent.includes('添加'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  const webAdded = store.get().books.find((b) => b.url === 'https://example.org/my-course')
+  assert(!!webAdded, '网课添加成功了')
+  assert(webAdded?.kind === 'web', `类型是 web：${webAdded?.kind}`)
+  assert(webAdded?.meta.title === '我的网课', `标题保存了：${webAdded?.meta.title}`)
+
+  // 纸质书添加
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加书籍'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(500)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('纸质书'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(300)
+  await js(`
+    (() => {
+      const inputs = document.querySelectorAll('.add-modal .modal-body input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inputs[0], '我的纸质书');
+      inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(inputs[1], '某位作者');
+      inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(300)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.add-modal .modal-footer button')].find(x => x.textContent.includes('添加'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(900)
+  const paperAdded = store.get().books.find((b) => b.meta.title === '我的纸质书')
+  assert(!!paperAdded, '纸质书添加成功了')
+  assert(paperAdded?.kind === 'paper', `类型是 paper：${paperAdded?.kind}`)
+  assert(!paperAdded?.filePath, '纸质书没有文件路径')
 
   // 截图存档
   const shot = await win.webContents.capturePage()

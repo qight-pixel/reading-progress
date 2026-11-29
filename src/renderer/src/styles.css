@@ -1179,7 +1179,7 @@ select {
   white-space: nowrap;
 }
 
-/* ---------- 读书笔记 ---------- */
+/* ---------- 笔记 ---------- */
 .note-add {
   display: flex;
   flex-direction: column;
@@ -1676,6 +1676,113 @@ select {
 .modal-header h2 {
   margin: 0;
   font-size: 14px;
+}
+
+/* ---------- 添加条目弹窗 ---------- */
+.add-modal {
+  width: 520px;
+}
+
+.add-modal .modal-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.add-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 14px 0;
+}
+
+.add-tab {
+  flex: 1;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.add-tab:hover {
+  color: var(--text);
+}
+
+.add-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.add-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.add-modal .modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.url-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.url-row .input {
+  flex: 1;
+}
+
+.web-cover-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.web-cover-preview img {
+  width: 96px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+/* ---------- 详情面板：不同类型的差异 ---------- */
+.detail-actions-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.input-unit {
+  width: 72px;
+  flex: none;
+}
+
+.web-url {
+  word-break: break-all;
+  white-space: normal;
+}
+
+.card-actions-empty {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 4px 8px;
+}
+
+/* 笔记汇总页左侧的分组标题 */
+.notes-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding: 10px 12px 4px;
+  letter-spacing: 0.03em;
 }
 
 .modal-body {

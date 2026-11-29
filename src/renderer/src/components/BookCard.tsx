@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Book, Tag } from '../../../shared/types'
-import { STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
+import { KIND_LABELS, STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
 import { currentChapterName, resolvePercent } from '../../../shared/progress'
 import type { ReaderKind } from '../../../shared/api'
 
@@ -10,6 +10,8 @@ interface Props {
   selected: boolean
   onSelect: () => void
   onOpen: (reader: ReaderKind) => void
+  /** 网课：打开网页 */
+  onOpenUrl: () => void
   /** 从书架移除这本书 */
   onRemove: () => void
 }
@@ -20,12 +22,26 @@ const READER_OPTIONS: { kind: ReaderKind; label: string }[] = [
   { kind: 'preview', label: '预览' }
 ]
 
-export function BookCard({ book, tags, selected, onSelect, onOpen, onRemove }: Props) {
+export function BookCard({
+  book,
+  tags,
+  selected,
+  onSelect,
+  onOpen,
+  onOpenUrl,
+  onRemove
+}: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const bookTags = tags.filter((t) => book.tagIds.includes(t.id))
   const percent = resolvePercent(book.progress, book.meta.totalPages)
   const chapter = currentChapterName(book)
+
+  /** 网课的「已看 / 总量」显示 */
+  const ratioText =
+    book.kind === 'web' && book.progress.total
+      ? `${book.progress.current ?? 0} / ${book.progress.total} ${book.progressUnit ?? ''}`
+      : ''
 
   return (
     <div
@@ -63,7 +79,7 @@ export function BookCard({ book, tags, selected, onSelect, onOpen, onRemove }: P
             <span>{book.meta.title.slice(0, 2)}</span>
           </div>
         )}
-        <div className="cover-format">{book.format.toUpperCase()}</div>
+        <div className="cover-format">{book.format ? book.format.toUpperCase() : KIND_LABELS[book.kind]}</div>
         <div className="progress-ring-overlay">
           <span className="progress-num">{Math.round(percent)}%</span>
         </div>
@@ -92,7 +108,12 @@ export function BookCard({ book, tags, selected, onSelect, onOpen, onRemove }: P
           >
             {STATUS_LABELS[book.status]}
           </span>
-          {chapter && (
+          {ratioText && (
+            <span className="chapter-label" title={ratioText}>
+              {ratioText}
+            </span>
+          )}
+          {chapter && !ratioText && (
             <span className="chapter-label" title={chapter}>
               {chapter}
             </span>
@@ -116,24 +137,35 @@ export function BookCard({ book, tags, selected, onSelect, onOpen, onRemove }: P
       </div>
 
       <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-        <button className="btn btn-sm" onClick={() => setMenuOpen((v) => !v)}>
-          打开
-        </button>
-        {menuOpen && (
-          <div className="menu" onMouseLeave={() => setMenuOpen(false)}>
-            {READER_OPTIONS.map((opt) => (
-              <button
-                key={opt.kind}
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false)
-                  onOpen(opt.kind)
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+        {book.kind === 'web' ? (
+          <button className="btn btn-sm" onClick={onOpenUrl}>
+            打开网页
+          </button>
+        ) : book.kind === 'paper' ? (
+          // 纸质书没有文件，没什么可打开的
+          <span className="card-actions-empty">{KIND_LABELS.paper}</span>
+        ) : (
+          <>
+            <button className="btn btn-sm" onClick={() => setMenuOpen((v) => !v)}>
+              打开
+            </button>
+            {menuOpen && (
+              <div className="menu" onMouseLeave={() => setMenuOpen(false)}>
+                {READER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.kind}
+                    className="menu-item"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onOpen(opt.kind)
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

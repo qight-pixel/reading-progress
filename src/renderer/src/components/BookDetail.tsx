@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Book, BookMeta, ReadingStatus, Tag } from '../../../shared/types'
-import { READING_STATUSES, STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
-import { computeAutoPercent, computePageFromPercent, currentChapterName } from '../../../shared/progress'
+import {
+  KIND_LABELS,
+  READING_STATUSES,
+  STATUS_COLORS,
+  STATUS_LABELS
+} from '../../../shared/types'
+import {
+  computeAutoPercent,
+  computeCurrentFromPercent,
+  computePageFromPercent,
+  computeRatioPercent,
+  currentChapterName
+} from '../../../shared/progress'
 import { NoteComposer, NoteGroups } from './NoteEditor'
 import type { ReaderKind } from '../../../shared/api'
 
@@ -13,6 +24,8 @@ interface Props {
   onRemove: () => void
   onCreateTag: (name: string, color?: string) => Promise<Tag>
   onOpen: (reader: ReaderKind) => void
+  /** 网课：用浏览器打开网址 */
+  onOpenUrl: () => void
   onError: (msg: string) => void
   /** 打开全屏笔记汇总页 */
   onOpenNotes: () => void
@@ -33,6 +46,11 @@ interface ProgressForm {
   customChapter: string
   page: number
   totalPages: number
+  /** 网课：已看 / 总量 */
+  current: number
+  total: number
+  /** 网课：进度单位 */
+  unit: string
 }
 
 /** 从书籍取出表单初值 */
@@ -46,7 +64,10 @@ function formOf(book: Book): ProgressForm {
     chapterIndex: book.progress.chapterIndex,
     customChapter: book.progress.customChapter ?? '',
     page: book.progress.page ?? 1,
-    totalPages: book.meta.totalPages ?? 0
+    totalPages: book.meta.totalPages ?? 0,
+    current: book.progress.current ?? 0,
+    total: book.progress.total ?? 0,
+    unit: book.progressUnit ?? ''
   }
 }
 
@@ -59,7 +80,10 @@ function formChanged(a: ProgressForm, b: ProgressForm): boolean {
     a.customChapter.trim() !== b.customChapter.trim() ||
     a.page !== b.page ||
     a.totalPages !== b.totalPages ||
-    a.percent !== b.percent
+    a.percent !== b.percent ||
+    a.current !== b.current ||
+    a.total !== b.total ||
+    a.unit !== b.unit
   )
 }
 
@@ -71,6 +95,7 @@ export function BookDetail({
   onRemove,
   onCreateTag,
   onOpen,
+  onOpenUrl,
   onError,
   onOpenNotes
 }: Props) {
@@ -100,6 +125,11 @@ export function BookDetail({
   const setPercent = (percent: number) => {
     const p = Math.max(0, Math.min(100, percent))
     setForm((prev) => {
+      // 网课：按「已看 / 总量」换算
+      if (prev.total > 0) {
+        const current = computeCurrentFromPercent(p, prev.total)
+        return { ...prev, percent: p, current }
+      }
       if (!prev.totalPages || prev.totalPages <= 0) return { ...prev, percent: p }
       const page = computePageFromPercent(p, prev.totalPages)
       return { ...prev, percent: p, page }
@@ -128,6 +158,25 @@ export function BookDetail({
     })
   }
 
+  /** 网课：改「已看」 */
+  const setCurrent = (current: number) => {
+    setForm((prev) => {
+      const clamped = Math.max(0, prev.total ? Math.min(prev.total, current) : current)
+      const pct = computeRatioPercent(clamped, prev.total)
+      return { ...prev, current: clamped, percent: pct ?? prev.percent }
+    })
+  }
+
+  /** 网课：改总量 */
+  const setTotal = (total: number) => {
+    setForm((prev) => {
+      const t = Math.max(0, total)
+      const current = t > 0 ? Math.min(prev.current, t) : prev.current
+      const pct = computeRatioPercent(current, t)
+      return { ...prev, total: t, current, percent: pct ?? prev.percent }
+    })
+  }
+
   /** 恢复成当前保存的值 */
   const revert = () => setForm(formOf(book))
 
@@ -139,11 +188,17 @@ export function BookDetail({
         totalPages: form.totalPages > 0 ? form.totalPages : undefined
       }
       await window.api.books.updateMeta(book.id, metaPatch)
+      // 网课的进度单位单独存（不在 meta 里）
+      if (book.kind === 'web' && form.unit !== (book.progressUnit ?? '')) {
+        await window.api.books.updateUnit(book.id, form.unit)
+      }
       const updated = await window.api.books.updateProgress(book.id, {
         percent: form.percent,
         chapterIndex: form.chapterIndex,
         customChapter: form.customChapter.trim() || undefined,
         page: form.page || undefined,
+        current: form.total > 0 ? form.current : undefined,
+        total: form.total > 0 ? form.total : undefined,
         lastReadAt: new Date().toISOString()
       })
       onUpdate(updated)
@@ -194,7 +249,7 @@ export function BookDetail({
         <button className="btn btn-ghost btn-icon" onClick={onClose} title="关闭">
           ←
         </button>
-        <span className="detail-header-title">书籍详情</span>
+        <span className="detail-header-title">{KIND_LABELS[book.kind]}详情</span>
       </div>
 
       <div className="detail-scroll">
@@ -221,7 +276,9 @@ export function BookDetail({
                 placeholder="作者"
               />
               <div className="detail-submeta">
-                {book.format.toUpperCase()}
+                {book.format
+                  ? book.format.toUpperCase()
+                  : KIND_LABELS[book.kind]}
                 {book.format === 'pdf'
                   ? form.totalPages
                     ? ` · ${form.totalPages} 页`
@@ -236,32 +293,69 @@ export function BookDetail({
         </div>
 
         <div className="detail-actions">
-          <div className="reader-buttons">
-            {READER_OPTIONS.map((opt) => (
-              <button key={opt.kind} className="btn btn-sm" onClick={() => onOpen(opt.kind)}>
-                {opt.label}
+          {book.kind === 'web' ? (
+            <>
+              <button className="btn btn-sm btn-primary" onClick={onOpenUrl}>
+                打开网页
               </button>
-            ))}
-          </div>
-          <button
-            className="btn btn-sm btn-ghost"
-            onClick={() => window.api.books.reveal(book.id)}
-            title="在访达中显示"
-          >
-            定位文件
-          </button>
+              {book.url && (
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => void navigator.clipboard.writeText(book.url!)}
+                  title="复制网址"
+                >
+                  复制网址
+                </button>
+              )}
+            </>
+          ) : book.kind === 'paper' ? (
+            <span className="detail-actions-hint">纸质书没有文件，进度按页码记录</span>
+          ) : (
+            <>
+              <div className="reader-buttons">
+                {READER_OPTIONS.map((opt) => (
+                  <button key={opt.kind} className="btn btn-sm" onClick={() => onOpen(opt.kind)}>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => window.api.books.reveal(book.id)}
+                title="在访达中显示"
+              >
+                定位文件
+              </button>
+            </>
+          )}
         </div>
+
+        {/* 网课网址 */}
+        {book.kind === 'web' && book.url && (
+          <section className="section">
+            <h3 className="section-title">网址</h3>
+            <div className="file-path web-url" title={book.url}>
+              {book.url}
+            </div>
+          </section>
+        )}
 
         {/* 进度 */}
         <section className="section">
-          <h3 className="section-title">阅读进度</h3>
+          <h3 className="section-title">
+            {book.kind === 'web' ? '学习进度' : '阅读进度'}
+          </h3>
 
           <div className="progress-editor">
             {/* 百分比 + 页码：合在一起，双向联动 */}
             <div className="field">
               <label className="field-label">
-                阅读进度
-                <span className="field-hint-inline">（拖动滑块或改页码都行）</span>
+                {book.kind === 'web' ? '学习进度' : '阅读进度'}
+                <span className="field-hint-inline">
+                  {book.kind === 'web'
+                    ? '（拖动滑块或改「已看」都行）'
+                    : '（拖动滑块或改页码都行）'}
+                </span>
               </label>
               <div className="percent-row">
                 <input
@@ -285,56 +379,99 @@ export function BookDetail({
                 <span className="percent-unit">%</span>
               </div>
 
-              <div className="page-row">
-                <input
-                  type="number"
-                  className="input input-num"
-                  value={form.page || ''}
-                  min={1}
-                  placeholder="当前页"
-                  onChange={(e) => setPage(Number(e.target.value))}
-                />
-                <span className="page-sep">/</span>
-                <input
-                  type="number"
-                  className="input input-num"
-                  value={form.totalPages || ''}
-                  min={1}
-                  placeholder="总页数"
-                  onChange={(e) => setTotalPages(Number(e.target.value))}
-                />
-                <span className="page-hint">
-                  {form.totalPages > 0
-                    ? '拖动滑块会同步换算页码'
-                    : '填了总页数就能自动换算'}
-                </span>
-              </div>
+              {book.kind === 'web' ? (
+                /* 网课：已看 / 总量 + 单位 */
+                <>
+                  <div className="page-row">
+                    <input
+                      type="number"
+                      className="input input-num"
+                      value={form.current || ''}
+                      min={0}
+                      placeholder="已看"
+                      onChange={(e) => setCurrent(Number(e.target.value))}
+                    />
+                    <span className="page-sep">/</span>
+                    <input
+                      type="number"
+                      className="input input-num"
+                      value={form.total || ''}
+                      min={0}
+                      placeholder="总量"
+                      onChange={(e) => setTotal(Number(e.target.value))}
+                    />
+                    <input
+                      className="input input-unit"
+                      value={form.unit}
+                      placeholder="单位"
+                      onChange={(e) => set('unit', e.target.value)}
+                      title="进度的单位，比如「集」「章」「分钟」"
+                    />
+                  </div>
+                  <div className="field-hint">
+                    {form.total > 0
+                      ? '拖动滑块会同步换算「已看」的数量'
+                      : '填了总量就能自动换算；单位自己写，比如「集」「分钟」'}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="page-row">
+                    <input
+                      type="number"
+                      className="input input-num"
+                      value={form.page || ''}
+                      min={1}
+                      placeholder="当前页"
+                      onChange={(e) => setPage(Number(e.target.value))}
+                    />
+                    <span className="page-sep">/</span>
+                    <input
+                      type="number"
+                      className="input input-num"
+                      value={form.totalPages || ''}
+                      min={1}
+                      placeholder="总页数"
+                      onChange={(e) => setTotalPages(Number(e.target.value))}
+                    />
+                    <span className="page-hint">
+                      {form.totalPages > 0
+                        ? '拖动滑块会同步换算页码'
+                        : '填了总页数就能自动换算'}
+                    </span>
+                  </div>
 
-              <div className="quick-buttons">
-                {[10, 25, 50, 75, 100].map((p) => (
-                  <button key={p} className="btn btn-sm" onClick={() => setPercent(p)}>
-                    {p}%
-                  </button>
-                ))}
-              </div>
+                  <div className="quick-buttons">
+                    {[10, 25, 50, 75, 100].map((p) => (
+                      <button key={p} className="btn btn-sm" onClick={() => setPercent(p)}>
+                        {p}%
+                      </button>
+                    ))}
+                  </div>
 
-              {book.format === 'epub' && (
-                <div className="field-hint">
-                  EPUB 没有真实页码，总页数需要自己填；不填就只能手动调百分比
-                </div>
+                  {book.format === 'epub' && (
+                    <div className="field-hint">
+                      EPUB 没有真实页码，总页数需要自己填；不填就只能手动调百分比
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             {/* 自填章节 */}
             <div className="field">
               <label className="field-label">
-                当前章节
+                {book.kind === 'web' ? '当前小节' : '当前章节'}
                 <span className="field-hint-inline">（自填会覆盖目录里的章节名）</span>
               </label>
               <input
                 className="input input-block"
                 value={form.customChapter}
-                placeholder="例如：第三章 造形的要素"
+                placeholder={
+                  book.kind === 'web'
+                    ? '例如：第 3 讲 函数式组件'
+                    : '例如：第三章 造形的要素'
+                }
                 onChange={(e) => set('customChapter', e.target.value)}
               />
               {chapters.length > 0 && (
@@ -395,7 +532,7 @@ export function BookDetail({
           </div>
         </section>
 
-        {/* 读书笔记 */}
+        {/* 笔记 */}
         <NotesSection
           book={book}
           onUpdate={onUpdate}
@@ -466,10 +603,18 @@ export function BookDetail({
 
         {/* 文件信息 */}
         <section className="section">
-          <h3 className="section-title">文件</h3>
-          <div className="file-path" title={book.filePath}>
-            {book.filePath}
-          </div>
+          <h3 className="section-title">{book.kind === 'web' ? '网址' : '文件'}</h3>
+          {book.kind === 'web' ? (
+            <div className="file-path web-url" title={book.url}>
+              {book.url ?? '—'}
+            </div>
+          ) : book.filePath ? (
+            <div className="file-path" title={book.filePath}>
+              {book.filePath}
+            </div>
+          ) : (
+            <div className="field-hint">纸质书没有文件，只记录阅读进度</div>
+          )}
           <div className="detail-submeta">
             添加于 {new Date(book.addedAt).toLocaleDateString('zh-CN')}
           </div>
@@ -497,7 +642,7 @@ export function BookDetail({
   )
 }
 
-/** 读书笔记区块（详情面板内的紧凑版） */
+/** 笔记区块（详情面板内的紧凑版） */
 function NotesSection({
   book,
   onUpdate,
@@ -515,7 +660,7 @@ function NotesSection({
   return (
     <section className="section">
       <h3 className="section-title">
-        读书笔记 <span className="section-count">{notes.length} 条</span>
+        笔记 <span className="section-count">{notes.length} 条</span>
         <button className="section-title-action" onClick={onOpenFull}>
           汇总查看
         </button>

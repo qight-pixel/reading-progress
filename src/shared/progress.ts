@@ -12,7 +12,7 @@ export function computeAutoPercent(page?: number, totalPages?: number): number |
 }
 
 /**
- * 根据页码反推当前页码。
+ * 根据百分比反推当前页码。
  * 拖动进度条时用：百分比 -> 页码。
  */
 export function computePageFromPercent(percent: number, totalPages: number): number {
@@ -21,13 +21,33 @@ export function computePageFromPercent(percent: number, totalPages: number): num
 }
 
 /**
+ * 根据「已看 / 总量」算百分比（网课用）。
+ */
+export function computeRatioPercent(current?: number, total?: number): number | undefined {
+  if (current === undefined || total === undefined) return undefined
+  if (!total || total <= 0) return undefined
+  const pct = (current / total) * 100
+  if (!Number.isFinite(pct)) return undefined
+  return Math.max(0, Math.min(100, Math.round(pct * 10) / 10))
+}
+
+/**
+ * 根据百分比反推「已看」的数值（网课用）。
+ */
+export function computeCurrentFromPercent(percent: number, total: number): number {
+  if (!total || total <= 0) return 0
+  return Math.max(0, Math.min(total, Math.round((percent / 100) * total)))
+}
+
+/**
  * 进度百分比。
  *
- * 存下来的 percent 就是最终值 —— 界面里百分比和页码是双向联动的
- * （拖滑块会换算页码，改页码会换算百分比），保存时已经算好了。
- * 这里直接返回，避免把用户手动拖出来的值（比如 12.5%）又被推算覆盖掉。
+ * 网课按「已看 / 总量」算，
+ * 其余按存下来的 percent（百分比和页码是双向联动的，保存时已算好）。
  */
 export function resolvePercent(progress: ProgressRecord, _totalPages?: number): number {
+  const ratio = computeRatioPercent(progress.current, progress.total)
+  if (ratio !== undefined) return ratio
   return progress.percent
 }
 
@@ -51,6 +71,8 @@ export function migrateProgress(raw: any, totalPages?: number): ProgressRecord {
     chapterTitle: raw?.chapterTitle,
     customChapter: raw?.customChapter,
     page,
+    current: typeof raw?.current === 'number' ? raw.current : undefined,
+    total: typeof raw?.total === 'number' ? raw.total : undefined,
     lastReadAt: raw?.lastReadAt,
     secondsSpent: typeof raw?.secondsSpent === 'number' ? raw.secondsSpent : 0
   }

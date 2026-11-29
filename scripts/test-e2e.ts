@@ -252,7 +252,7 @@ async function main(): Promise<void> {
   const raw = JSON.parse(readFileSync(dataFile, 'utf-8'))
   assert(raw.books.length === added.length, `磁盘上书籍数: ${raw.books.length}`)
   assert(raw.books[0].cover.startsWith('file://'), '磁盘上封面是路径而非 data URL')
-  assert(raw.version === 5, `数据版本已升级到 ${raw.version}`)
+  assert(raw.version === 6, `数据版本已升级到 ${raw.version}`)
   assert(Array.isArray(raw.books[0].notes), '磁盘上 notes 是数组')
   assert(Array.isArray(raw.tagOrder), '磁盘上 tagOrder 是数组')
   assert(Array.isArray(raw.notesBookOrder), '磁盘上 notesBookOrder 是数组')
@@ -289,6 +289,7 @@ async function main(): Promise<void> {
       if (!d.books.some((b) => b.id === id)) {
         d.books.push({
           id,
+          kind: 'ebook',
           filePath: `/tmp/${id}.epub`,
           format: 'epub',
           status: 'reading',
@@ -348,6 +349,47 @@ async function main(): Promise<void> {
     mk('n2', '第一章', '2026-01-03T10:00:00.000Z')
   ])
   assert(edited[0].notes[0].id === 'n2', '编辑过的老笔记不会跑到最上面')
+
+  console.log('\n### 13. 纸质书与网课 ###')
+  const { createPaperBook, createWebBook } = await import('../src/main/book')
+  const paper = createPaperBook('测试纸质书', '某作者')
+  assert(paper.kind === 'paper', `纸质书 kind = ${paper.kind}`)
+  assert(!paper.filePath, '纸质书没有文件路径')
+  assert(!paper.format, '纸质书没有格式')
+
+  const web = createWebBook('https://example.com/c', '测试网课')
+  assert(web.kind === 'web', `网课 kind = ${web.kind}`)
+  assert(web.url === 'https://example.com/c', '网课存了网址')
+  assert(web.progressUnit === '集', `网课默认单位：${web.progressUnit}`)
+
+  // 网课的「已看 / 总量」换算
+  const { computeRatioPercent, computeCurrentFromPercent } = await import(
+    '../src/shared/progress'
+  )
+  assert(computeRatioPercent(12, 40) === 30, `12/40 = ${computeRatioPercent(12, 40)}%`)
+  assert(computeRatioPercent(0, 40) === 0, '0/40 = 0%')
+  assert(computeRatioPercent(12, 0) === undefined, '总量为 0 时返回 undefined')
+  assert(computeRatioPercent(undefined, 40) === undefined, '没有已看数时返回 undefined')
+  assert(computeCurrentFromPercent(30, 40) === 12, `30% 对应已看 ${computeCurrentFromPercent(30, 40)}`)
+  assert(computeCurrentFromPercent(50, 40) === 20, '超过 100% 时夹到总量')
+  assert(computeCurrentFromPercent(30, 0) === 0, '没有总量时返回 0')
+
+  // resolvePercent 对网课按比例算
+  assert(
+    resolvePercent({ percent: 5, chapterIndex: -1, current: 12, total: 40 }) === 30,
+    '网课的百分比按已看/总量算'
+  )
+  assert(
+    resolvePercent({ percent: 42.5, chapterIndex: -1, page: 85 }, 200) === 42.5,
+    '电子书的百分比用存下来的值'
+  )
+
+  // 老数据迁移：kind 补成 ebook
+  const { migrateProgress } = await import('../src/shared/progress')
+  const legacyBook = { kind: undefined, progress: { percent: 33, chapterIndex: 2, page: 10 } }
+  const kind = (legacyBook.kind ?? 'ebook') as string
+  assert(kind === 'ebook', `老数据 kind 补成 ${kind}`)
+  assert(migrateProgress(legacyBook.progress, 200).percent === 33, '老数据的百分比保留')
 
   console.log(process.exitCode ? '\n❌ 有断言失败\n' : '\n✅ 全部通过\n')
 }

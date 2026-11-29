@@ -5,9 +5,15 @@ const api: ReadingApi = {
   books: {
     list: () => ipcRenderer.invoke('books:list'),
     add: (filePath) => ipcRenderer.invoke('books:add', filePath),
+    addPaper: (title, author) => ipcRenderer.invoke('books:addPaper', title, author),
+    fetchWebMeta: (url) => ipcRenderer.invoke('books:fetchWebMeta', url),
+    addWeb: (url, title) => ipcRenderer.invoke('books:addWeb', url, title),
+    setWebCover: (id, imageUrl) => ipcRenderer.invoke('books:setWebCover', id, imageUrl),
+    openUrl: (id) => ipcRenderer.invoke('books:openUrl', id),
     remove: (id) => ipcRenderer.invoke('books:remove', id),
     updateMeta: (id, patch) => ipcRenderer.invoke('books:updateMeta', id, patch),
     updateProgress: (id, patch) => ipcRenderer.invoke('books:updateProgress', id, patch),
+    updateUnit: (id, unit) => ipcRenderer.invoke('books:updateUnit', id, unit),
     updateStatus: (id, status) => ipcRenderer.invoke('books:updateStatus', id, status),
     setTags: (id, tagIds) => ipcRenderer.invoke('books:setTags', id, tagIds),
     reveal: (id) => ipcRenderer.invoke('books:reveal', id)

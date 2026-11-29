@@ -1,6 +1,7 @@
 import type {
   AppData,
   Book,
+  BookKind,
   BookMeta,
   Chapter,
   BookFormat,
@@ -14,14 +15,33 @@ import type {
 
 export type ReaderKind = 'books' | 'wps' | 'preview'
 
+/** 抓网页得到的元信息 */
+export interface WebMeta {
+  title?: string
+  author?: string
+  cover?: string
+}
+
 /** preload 暴露到渲染进程的 API */
 export interface ReadingApi {
   books: {
     list(): Promise<AppData>
     add(filePath: string): Promise<Book>
+    /** 添加纸质书（没有文件，只记页码） */
+    addPaper(title: string, author?: string): Promise<Book>
+    /** 抓网页的标题 / 作者 / 封面 */
+    fetchWebMeta(url: string): Promise<WebMeta>
+    /** 添加网课条目 */
+    addWeb(url: string, title: string): Promise<Book>
+    /** 给网课设置封面（图片网址） */
+    setWebCover(id: string, imageUrl: string): Promise<Book>
+    /** 用默认浏览器打开网课网址 */
+    openUrl(id: string): Promise<void>
     remove(id: string): Promise<void>
     updateMeta(id: string, patch: Partial<BookMeta>): Promise<Book>
     updateProgress(id: string, patch: Partial<ProgressRecord>): Promise<Book>
+    /** 改网课的进度单位（集 / 章 / 分钟…） */
+    updateUnit(id: string, unit: string): Promise<Book>
     updateStatus(id: string, status: ReadingStatus): Promise<Book>
     setTags(id: string, tagIds: string[]): Promise<Book>
     reveal(id: string): Promise<void>
@@ -72,6 +92,7 @@ export interface ReadingApi {
 export type {
   AppData,
   Book,
+  BookKind,
   BookMeta,
   Chapter,
   BookFormat,

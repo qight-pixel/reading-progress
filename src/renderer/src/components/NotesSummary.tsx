@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Book } from '../../../shared/types'
-import { STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
+import { KIND_LABELS, STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
 import { resolvePercent } from '../../../shared/progress'
 import { moveItem } from '../../../shared/tags'
 import { NoteComposer, NoteGroups } from './NoteEditor'
@@ -21,8 +21,8 @@ interface Props {
 }
 
 /**
- * 单本书的读书笔记汇总页（全屏浮层）。
- * 按章节分组展示所有笔记，可以直接编辑、删除、继续添加。
+ * 单个条目的笔记汇总页（全屏浮层）。
+ * 按位置分组展示所有笔记，可以直接编辑、删除、继续添加。
  */
 export function NotesSummary({
   book,
@@ -37,7 +37,7 @@ export function NotesSummary({
   const notes = book.notes ?? []
   const percent = resolvePercent(book.progress, book.meta.totalPages)
 
-  /** 有笔记的书 */
+  /** 有笔记的条目 */
   const booksWithNotes = useMemo(
     () => books.filter((b) => (b.notes?.length ?? 0) > 0),
     [books]
@@ -60,7 +60,33 @@ export function NotesSummary({
     return list
   }, [booksWithNotes, bookOrder])
 
-  /** 按章节分组的统计 */
+  /** 左侧分两组：书籍（电子书 + 纸质书）和网课 */
+  const bookGroup = useMemo(
+    () => sortedBooks.filter((b) => b.kind !== 'web'),
+    [sortedBooks]
+  )
+  const webGroup = useMemo(
+    () => sortedBooks.filter((b) => b.kind === 'web'),
+    [sortedBooks]
+  )
+
+  /**
+   * 某一组里拖拽排序后，把新顺序写回全局顺序。
+   * 组外条目的相对位置不变。
+   */
+  const reorderGroup = (group: 'book' | 'web', orderedGroupIds: string[]) => {
+    const groupIds = new Set(
+      (group === 'web' ? webGroup : bookGroup).map((b) => b.id)
+    )
+    let cursor = 0
+    const next = sortedBooks.map((b) => {
+      if (!groupIds.has(b.id)) return b.id
+      return orderedGroupIds[cursor++] ?? b.id
+    })
+    onReorderBooks(next)
+  }
+
+  /** 按位置分组的统计 */
   const groupStats = useMemo(() => {
     const map = new Map<string, number>()
     for (const n of notes) {
@@ -73,15 +99,25 @@ export function NotesSummary({
   return (
     <div className="notes-overlay" onClick={onClose}>
       <div className="notes-page" onClick={(e) => e.stopPropagation()}>
-        {/* 左侧：书籍切换（可拖拽排序） */}
+        {/* 左侧：条目切换（可拖拽排序） */}
         <aside className="notes-sidebar">
-          <div className="notes-sidebar-title">有笔记的书</div>
+          <div className="notes-sidebar-title">有笔记的条目</div>
           <div className="notes-sidebar-hint">拖拽可以调整顺序</div>
-          <NotesBookList
-            books={sortedBooks}
+
+          <NotesBookGroup
+            title="书籍"
+            books={bookGroup}
             currentId={book.id}
             onSwitchBook={onSwitchBook}
-            onReorder={onReorderBooks}
+            onReorder={(ids) => reorderGroup('book', ids)}
+          />
+
+          <NotesBookGroup
+            title="网课"
+            books={webGroup}
+            currentId={book.id}
+            onSwitchBook={onSwitchBook}
+            onReorder={(ids) => reorderGroup('web', ids)}
           />
         </aside>
 
@@ -94,7 +130,8 @@ export function NotesSummary({
             <div className="notes-header-info">
               <h2 className="notes-header-title">{book.meta.title}</h2>
               <div className="notes-header-sub">
-                {book.meta.author || '未知作者'}
+                {KIND_LABELS[book.kind]}
+                {book.meta.author ? ` · ${book.meta.author}` : ''}
                 {book.meta.totalPages ? ` · ${book.meta.totalPages} 页` : ''}
                 {` · 阅读进度 ${Math.round(percent)}%`}
               </div>
@@ -120,7 +157,7 @@ export function NotesSummary({
             {notes.length === 0 ? (
               <div className="empty">
                 <div className="empty-icon">✎</div>
-                <p className="empty-title">这本书还没有笔记</p>
+                <p className="empty-title">这个条目还没有笔记</p>
                 <p className="empty-sub">在下面写下你的第一条笔记</p>
               </div>
             ) : (
@@ -139,15 +176,17 @@ export function NotesSummary({
 }
 
 /**
- * 左侧的书籍列表，支持拖拽排序。
+ * 左侧的一个分组（书籍 / 网课），支持拖拽排序。
  * 用原生 HTML5 drag & drop，和侧边栏标签的排序实现一致。
  */
-function NotesBookList({
+function NotesBookGroup({
+  title,
   books,
   currentId,
   onSwitchBook,
   onReorder
 }: {
+  title: string
   books: Book[]
   currentId: string
   onSwitchBook: (id: string) => void
@@ -174,70 +213,76 @@ function NotesBookList({
     if (next.join() !== ids.join()) onReorder(next)
   }
 
-  if (books.length === 0) {
-    return <div className="field-empty">还没有任何笔记</div>
-  }
+  if (books.length === 0) return null
 
   return (
-    <div className="notes-book-list">
-      {books.map((b, i) => (
-        <div
-          key={b.id}
-          className={`notes-book-row ${overIndex === i ? 'drag-over' : ''} ${
-            dragIndex === i ? 'dragging' : ''
-          }`}
-          draggable
-          onDragStart={(e) => {
-            dragId.current = b.id
-            setDragIndex(i)
-            e.dataTransfer.effectAllowed = 'move'
-            // Firefox 需要设置数据才会触发拖拽
-            e.dataTransfer.setData('text/plain', b.id)
-          }}
-          onDragOver={(e) => {
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-            if (overIndex !== i) setOverIndex(i)
-          }}
-          onDrop={(e) => {
-            e.preventDefault()
-            handleDrop(i)
-          }}
-          onDragEnd={() => {
-            dragId.current = null
-            setDragIndex(null)
-            setOverIndex(null)
-          }}
-        >
-          <span className="drag-handle" title="拖拽排序">
-            ⠿
-          </span>
-          <button
-            className={`notes-book-item ${b.id === currentId ? 'active' : ''}`}
-            onClick={() => onSwitchBook(b.id)}
+    <>
+      <div className="notes-group-title">{title}</div>
+      <div className="notes-book-list">
+        {books.map((b, i) => (
+          <div
+            key={b.id}
+            className={`notes-book-row ${overIndex === i ? 'drag-over' : ''} ${
+              dragIndex === i ? 'dragging' : ''
+            }`}
+            draggable
+            onDragStart={(e) => {
+              dragId.current = b.id
+              setDragIndex(i)
+              e.dataTransfer.effectAllowed = 'move'
+              // Firefox 需要设置数据才会触发拖拽
+              e.dataTransfer.setData('text/plain', b.id)
+            }}
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              if (overIndex !== i) setOverIndex(i)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              handleDrop(i)
+            }}
+            onDragEnd={() => {
+              dragId.current = null
+              setDragIndex(null)
+              setOverIndex(null)
+            }}
           >
-            {b.cover ? (
-              <img className="notes-book-cover" src={b.cover} alt={b.meta.title} />
-            ) : (
-              <div className="notes-book-cover placeholder">
-                <span>{b.meta.title.slice(0, 2)}</span>
+            <span className="drag-handle" title="拖拽排序">
+              ⠿
+            </span>
+            <button
+              className={`notes-book-item ${b.id === currentId ? 'active' : ''}`}
+              onClick={() => onSwitchBook(b.id)}
+            >
+              {b.cover ? (
+                <img className="notes-book-cover" src={b.cover} alt="" />
+              ) : (
+                <div className="notes-book-cover placeholder">
+                  {b.meta.title.slice(0, 1)}
+                </div>
+              )}
+              <div className="notes-book-info">
+                <div className="notes-book-title" title={b.meta.title}>
+                  {b.meta.title}
+                </div>
+                <div className="notes-book-meta">
+                  <span
+                    className="notes-book-status"
+                    style={{
+                      background: `${STATUS_COLORS[b.status]}22`,
+                      color: STATUS_COLORS[b.status]
+                    }}
+                  >
+                    {STATUS_LABELS[b.status]}
+                  </span>
+                  {` ${Math.round(resolvePercent(b.progress, b.meta.totalPages))}%`}
+                </div>
               </div>
-            )}
-            <div className="notes-book-info">
-              <div className="notes-book-title" title={b.meta.title}>
-                {b.meta.title}
-              </div>
-              <div className="notes-book-meta">
-                <span style={{ color: STATUS_COLORS[b.status] }}>
-                  {STATUS_LABELS[b.status]}
-                </span>
-                <span>·</span>
-                <span>{b.notes?.length ?? 0} 条笔记</span>
-              </div>
-            </div>
-          </button>
-        </div>
-      ))}
-    </div>
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }

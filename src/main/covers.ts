@@ -16,12 +16,17 @@ function cacheName(filePath: string): string {
   return createHash('sha1').update(filePath).digest('hex') + '.img'
 }
 
-/** 保存封面 data URL 到磁盘，返回可给 <img> 用的 file:// 路径 */
-export function saveCover(filePath: string, dataUrl: string): string {
+/**
+ * 保存封面 data URL 到磁盘，返回可给 <img> 用的 file:// 路径。
+ *
+ * key 一般是文件路径；网课的封面用网址当 key，
+ * 保证同一个网址只存一份。
+ */
+export function saveCover(key: string, dataUrl: string): string {
   const dir = coversDir()
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
 
-  const target = join(dir, cacheName(filePath))
+  const target = join(dir, cacheName(key))
   // 直接存原始 data URL 内容，读取时原样返回，省去 base64 解码开销
   writeFileSync(target, dataUrl, 'utf-8')
   return `file://${target}`

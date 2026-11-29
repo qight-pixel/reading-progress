@@ -4,9 +4,10 @@ import { join } from 'path'
 import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { store } from './store'
-import { createBook, formatOf } from './book'
+import { createBook, createPaperBook, createWebBook, formatOf } from './book'
 import { parseBook } from './parser'
 import { openWithReader, readerSupports } from './opener'
+import { fetchWebMeta } from './web-meta'
 import { readCover, removeCover, saveCover } from './covers'
 import {
   readNoteImage,
@@ -62,6 +63,68 @@ export function registerIpc(): void {
     return withNoteImages(withCover(book))
   })
 
+  // ---- 纸质书 ----
+  ipcMain.handle('books:addPaper', (_e, title: string, author?: string) => {
+    const trimmed = title.trim()
+    if (!trimmed) throw new Error('书名不能为空')
+    const book = createPaperBook(trimmed, author)
+    store.mutate((data) => {
+      data.books.push(book)
+    })
+    return withNoteImages(withCover(book))
+  })
+
+  // ---- 网课 / 网站 ----
+  ipcMain.handle('books:fetchWebMeta', async (_e, url: string) => {
+    const trimmed = url.trim()
+    if (!trimmed) throw new Error('网址不能为空')
+    if (!/^https?:\/\//i.test(trimmed)) throw new Error('请输入以 http:// 或 https:// 开头的网址')
+    const meta = await fetchWebMeta(trimmed)
+    return meta
+  })
+
+  ipcMain.handle('books:addWeb', (_e, url: string, title: string) => {
+    const trimmedUrl = url.trim()
+    const trimmedTitle = title.trim()
+    if (!trimmedUrl) throw new Error('网址不能为空')
+    if (!trimmedTitle) throw new Error('标题不能为空')
+
+    // 同一个网址不重复添加
+    const existing = store.get().books.find((b) => b.url === trimmedUrl)
+    if (existing) throw new Error('这个网址已经在列表里了')
+
+    const book = createWebBook(trimmedUrl, trimmedTitle)
+    store.mutate((data) => {
+      data.books.push(book)
+    })
+    return withNoteImages(withCover(book))
+  })
+
+  /** 网课的封面：抓下来的图存到缓存目录 */
+  ipcMain.handle('books:setWebCover', async (_e, id: string, imageUrl: string) => {
+    const book = requireBook(id)
+    if (!book.url) throw new Error('这不是网课条目')
+    const dataUrl = await downloadImage(imageUrl)
+    if (!dataUrl) throw new Error('封面下载失败')
+    const saved = saveCover(book.url, dataUrl)
+    store.mutate((d) => {
+      const b = d.books.find((x) => x.id === id)
+      if (b) {
+        if (b.cover) removeCover(b.cover)
+        b.cover = saved
+        b.updatedAt = new Date().toISOString()
+      }
+    })
+    return withNoteImages(withCover(requireBook(id)))
+  })
+
+  /** 用默认浏览器打开网课网址 */
+  ipcMain.handle('books:openUrl', async (_e, id: string) => {
+    const book = requireBook(id)
+    if (!book.url) throw new Error('这个条目没有网址')
+    await shell.openExternal(book.url)
+  })
+
   ipcMain.handle('books:remove', (_e, id: string) => {
     store.mutate((data) => {
       const book = data.books.find((b) => b.id === id)
@@ -109,6 +172,17 @@ export function registerIpc(): void {
       return withNoteImages(withCover(book))
     })
   })
+
+  /** 改网课的进度单位（集 / 章 / 分钟…） */
+  ipcMain.handle('books:updateUnit', (_e, id: string, unit: string) => {
+    return store.mutate((data) => {
+      const book = data.books.find((b) => b.id === id)
+      if (!book) throw new Error('条目不存在')
+      book.progressUnit = unit.trim() || undefined
+      book.updatedAt = new Date().toISOString()
+      return withNoteImages(withCover(book))
+    })
+  })
   ipcMain.handle('books:updateStatus', (_e, id: string, status: ReadingStatus) => {
     return store.mutate((data) => {
       const book = data.books.find((b) => b.id === id)
@@ -131,10 +205,18 @@ export function registerIpc(): void {
 
   ipcMain.handle('books:reveal', (_e, id: string) => {
     const book = requireBook(id)
+    if (!book.filePath) {
+      // 网课没有文件，直接打开网址
+      if (book.url) {
+        void shell.openExternal(book.url)
+        return
+      }
+      throw new Error('这个条目没有文件')
+    }
     shell.showItemInFolder(book.filePath)
   })
 
-  // ---- 读书笔记 ----
+  // ---- 笔记 ----
   /**
    * 把笔记里的图片路径还原成 data URL，供渲染层直接显示。
    * 存储层存的是缓存文件路径。
@@ -404,6 +486,9 @@ export function registerIpc(): void {
   // ---- 用外部阅读器打开 ----
   ipcMain.handle('open:withReader', async (_e, id: string, reader: ReaderKind) => {
     const book = requireBook(id)
+    if (!book.filePath) {
+      throw new Error('这个条目没有本地文件，请用「打开网页」')
+    }
     if (!readerSupports(reader, book.filePath)) {
       throw new Error(`${reader} 不支持这个文件类型`)
     }
@@ -430,4 +515,71 @@ export function registerIpc(): void {
     await writeFile(result.filePath, JSON.stringify(store.get(), null, 2), 'utf-8')
     return result.filePath
   })
+}
+
+/**
+ * 下载图片并转成 data URL。
+ * 用于抓网课封面。失败返回 null，不抛错 —— 封面不是必须的。
+ */
+async function downloadImage(url: string): Promise<string | null> {
+  try {
+    const { request } = await import('http')
+    const { request: httpsRequest } = await import('https')
+    const parsed = new URL(url)
+    const isHttps = parsed.protocol === 'https:'
+
+    return await new Promise<string | null>((resolve) => {
+      let settled = false
+      const finish = (v: string | null) => {
+        if (settled) return
+        settled = true
+        resolve(v)
+      }
+
+      const req = (isHttps ? httpsRequest : request)(
+        url,
+        {
+          method: 'GET',
+          timeout: 15000,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+          }
+        },
+        (res) => {
+          // 跟随一次跳转
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            res.resume()
+            const next = new URL(res.headers.location, url).toString()
+            downloadImage(next).then(finish)
+            return
+          }
+          if (res.statusCode !== 200) {
+            res.resume()
+            finish(null)
+            return
+          }
+          const chunks: Buffer[] = []
+          res.on('data', (c: Buffer) => chunks.push(c))
+          res.on('end', () => {
+            const buf = Buffer.concat(chunks)
+            if (!buf.length) {
+              finish(null)
+              return
+            }
+            const type = String(res.headers['content-type'] ?? 'image/jpeg')
+            finish(`data:${type};base64,${buf.toString('base64')}`)
+          })
+          res.on('error', () => finish(null))
+        }
+      )
+      req.on('timeout', () => {
+        req.destroy()
+        finish(null)
+      })
+      req.on('error', () => finish(null))
+    })
+  } catch {
+    return null
+  }
 }

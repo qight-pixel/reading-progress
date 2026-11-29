@@ -5,6 +5,7 @@ import { resolvePercent } from '../../shared/progress'
 import { orderedTags } from '../../shared/tags'
 import { BookCard } from './components/BookCard'
 import { BookDetail } from './components/BookDetail'
+import { AddDialog } from './components/AddDialog'
 import { TagManager } from './components/TagManager'
 import { TagList } from './components/TagList'
 import { NotesSummary } from './components/NotesSummary'
@@ -25,6 +26,8 @@ export default function App() {
   const [activeTagIds, setActiveTagIds] = useState<string[]>([])
   const [sortKey, setSortKey] = useState<SortKey>('recent')
   const [showTagManager, setShowTagManager] = useState(false)
+  // 添加条目的弹窗
+  const [showAddDialog, setShowAddDialog] = useState(false)
   // 全屏笔记汇总页打开时显示哪本书
   const [notesBookId, setNotesBookId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -46,20 +49,73 @@ export default function App() {
   }, [])
 
   const handleAdd = useCallback(async () => {
-    const filePath = await window.api.meta.pickFile()
-    if (!filePath) return
-    setBusy(true)
-    try {
-      const book = await window.api.books.add(filePath)
+    setShowAddDialog(true)
+  }, [])
+
+  /** 添加电子书：选文件 */
+  const handleAddFile = useCallback(
+    async (filePath: string) => {
+      if (!filePath) return
+      setBusy(true)
+      try {
+        const book = await window.api.books.add(filePath)
+        await refresh()
+        setSelectedId(book.id)
+        setShowAddDialog(false)
+        showToast(`已添加《${book.meta.title}》`)
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '添加失败')
+        throw err
+      } finally {
+        setBusy(false)
+      }
+    },
+    [refresh, showToast]
+  )
+
+  /** 添加纸质书 */
+  const handleAddPaper = useCallback(
+    async (title: string, author: string) => {
+      const book = await window.api.books.addPaper(title, author)
       await refresh()
       setSelectedId(book.id)
+      setShowAddDialog(false)
       showToast(`已添加《${book.meta.title}》`)
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '添加失败')
-    } finally {
-      setBusy(false)
-    }
-  }, [refresh, showToast])
+    },
+    [refresh, showToast]
+  )
+
+  /** 添加网课 */
+  const handleAddWeb = useCallback(
+    async (url: string, title: string, coverUrl?: string) => {
+      const book = await window.api.books.addWeb(url, title)
+      // 封面是可选的，失败不影响添加
+      if (coverUrl) {
+        try {
+          await window.api.books.setWebCover(book.id, coverUrl)
+        } catch {
+          // 封面下载失败就算了
+        }
+      }
+      await refresh()
+      setSelectedId(book.id)
+      setShowAddDialog(false)
+      showToast(`已添加《${book.meta.title}》`)
+    },
+    [refresh, showToast]
+  )
+
+  /** 网课：用浏览器打开网址 */
+  const handleOpenUrl = useCallback(
+    async (id: string) => {
+      try {
+        await window.api.books.openUrl(id)
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '打开失败')
+      }
+    },
+    [showToast]
+  )
 
   const handleRemove = useCallback(
     async (id: string) => {
@@ -272,6 +328,7 @@ export default function App() {
                   selected={book.id === selectedId}
                   onSelect={() => setSelectedId(book.id)}
                   onRemove={() => handleRemove(book.id)}
+                  onOpenUrl={() => void handleOpenUrl(book.id)}
                   onOpen={async (reader) => {
                     try {
                       await window.api.open.withReader(book.id, reader)
@@ -297,6 +354,7 @@ export default function App() {
             onCreateTag={handleTagCreate}
             onError={showToast}
             onOpenNotes={() => setNotesBookId(selected.id)}
+            onOpenUrl={() => void handleOpenUrl(selected.id)}
             onOpen={async (reader) => {
               try {
                 await window.api.open.withReader(selected.id, reader)
@@ -323,6 +381,16 @@ export default function App() {
           onError={showToast}
           onClose={() => setNotesBookId(null)}
           onSwitchBook={(id) => setNotesBookId(id)}
+        />
+      )}
+
+      {showAddDialog && (
+        <AddDialog
+          onClose={() => setShowAddDialog(false)}
+          onAddFile={handleAddFile}
+          onAddPaper={handleAddPaper}
+          onAddWeb={handleAddWeb}
+          onError={showToast}
         />
       )}
 

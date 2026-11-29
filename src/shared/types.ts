@@ -1,6 +1,22 @@
 /** 书籍格式 */
 export type BookFormat = 'pdf' | 'epub'
 
+/**
+ * 条目的种类。
+ * - ebook：有本地文件的电子书（PDF / EPUB）
+ * - paper：纸质书，没有文件，只记页码
+ * - web：网课 / 网站视频，记「已看 / 总量」
+ */
+export type BookKind = 'ebook' | 'paper' | 'web'
+
+export const BOOK_KINDS: BookKind[] = ['ebook', 'paper', 'web']
+
+export const KIND_LABELS: Record<BookKind, string> = {
+  ebook: '电子书',
+  paper: '纸质书',
+  web: '网课'
+}
+
 /** 阅读状态标签 */
 export type ReadingStatus = 'want' | 'reading' | 'paused' | 'finished' | 'dropped'
 
@@ -46,7 +62,6 @@ export interface BookMeta {
   totalPages?: number
   chapters: Chapter[]
 }
-
 /** 阅读进度记录 */
 export interface ProgressRecord {
   /** 进度百分比 0-100 */
@@ -59,13 +74,20 @@ export interface ProgressRecord {
   customChapter?: string
   /** 当前页码 */
   page?: number
+  /**
+   * 网课专用：已看 / 总量。
+   * 比如「已看 12 集，共 40 集」，单位存在 book.progressUnit。
+   */
+  current?: number
+  /** 网课专用：总量 */
+  total?: number
   /** 上次阅读时间 ISO 字符串 */
   lastReadAt?: string
   /** 阅读时长累计（秒） */
   secondsSpent?: number
 }
 
-/** 一条读书笔记 */
+/** 一条笔记 */
 export interface Note {
   id: string
   /** 笔记内容 */
@@ -112,15 +134,21 @@ export interface Tag {
 /** 一本书的完整记录 */
 export interface Book {
   id: string
-  /** 绝对路径，指向用户自己电脑上的文件（不拷贝文件） */
-  filePath: string
-  format: BookFormat
+  /** 条目种类：电子书 / 纸质书 / 网课 */
+  kind: BookKind
+  /**
+   * 绝对路径，指向用户自己电脑上的文件（不拷贝文件）。
+   * 纸质书和网课没有文件，这个字段为空。
+   */
+  filePath?: string
+  /** 文件格式；纸质书和网课没有文件，为空 */
+  format?: BookFormat
   meta: BookMeta
   progress: ProgressRecord
   status: ReadingStatus
   /** 用户自定义标签 id 列表 */
   tagIds: string[]
-  /** 读书笔记 */
+  /** 笔记 */
   notes: Note[]
   /**
    * 上次写笔记时用的位置。下次写笔记时默认用它，
@@ -131,6 +159,15 @@ export interface Book {
   cover?: string
   addedAt: string
   updatedAt: string
+  /**
+   * 网课专用：网址。
+   */
+  url?: string
+  /**
+   * 网课专用：进度的单位（比如「集」「章」「分钟」）。
+   * 只存一个字符串，方便自己写。
+   */
+  progressUnit?: string
 }
 
 /** 全局数据 */

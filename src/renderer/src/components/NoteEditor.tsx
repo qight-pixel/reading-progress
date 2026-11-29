@@ -20,23 +20,28 @@ import {
 function NoteLocationFields({
   loc,
   setLoc,
-  chapters
+  chapters,
+  isWeb
 }: {
   loc: NoteLocDraft
   setLoc: (v: NoteLocDraft) => void
   chapters: Book['meta']['chapters']
+  /** 网课没有目录，位置统一叫「小节」 */
+  isWeb?: boolean
 }) {
   const hasChapters = chapters.length > 0
   return (
     <div className="note-loc-inline">
       <div className="note-loc-row">
         <label className="note-loc-label" title="手动写下这条笔记在哪个位置">
-          自填位置
+          {isWeb ? '小节' : '自填位置'}
         </label>
         <input
           className="input input-block"
           value={loc.customChapter}
-          placeholder="手动写章节名，例如：第三章 造形的要素"
+          placeholder={
+            isWeb ? '例如：第 3 讲 函数式组件' : '手动写章节名，例如：第三章 造形的要素'
+          }
           onChange={(e) => setLoc({ ...loc, customChapter: e.target.value })}
         />
       </div>
@@ -65,7 +70,9 @@ function NoteLocationFields({
       <div className="note-loc-tip">
         {hasChapters
           ? '两个填一个就行；「自填位置」优先，用于目录缺失或不准确的情况'
-          : '这本书没有识别到目录，请手动填写位置'}
+          : isWeb
+            ? '写下这条笔记对应的小节或时间点，方便以后找'
+            : '这本书没有识别到目录，请手动填写位置'}
       </div>
     </div>
   )
@@ -225,7 +232,7 @@ export function NoteItem({
             添加图片
           </button>
         </div>
-        <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} />
+        <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} isWeb={book.kind === 'web'} />
         <div className="note-actions">
           <button className="btn btn-sm btn-primary" onClick={save}>
             保存
@@ -496,7 +503,7 @@ export function NoteComposer({
           添加笔记
         </button>
       </div>
-      <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} />
+      <NoteLocationFields loc={loc} setLoc={setLoc} chapters={chapters} isWeb={book.kind === 'web'} />
     </div>
   )
 }
