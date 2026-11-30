@@ -46,6 +46,11 @@ const api: ReadingApi = {
     exportData: () => ipcRenderer.invoke('app:exportData'),
     version: () => ipcRenderer.invoke('app:version'),
     copyText: (text: string) => ipcRenderer.invoke('app:copyText', text)
+  },
+  window: {
+    getState: () => ipcRenderer.invoke('window:getState'),
+    setAlwaysOnTop: (enabled) => ipcRenderer.invoke('window:setAlwaysOnTop', enabled),
+    setCompact: (enabled) => ipcRenderer.invoke('window:setCompact', enabled)
   }
 }
 

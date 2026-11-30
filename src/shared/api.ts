@@ -91,6 +91,23 @@ export interface ReadingApi {
     /** 复制文本到系统剪贴板 */
     copyText(text: string): Promise<boolean>
   }
+  /** 窗口状态：置顶 / 窄栏笔记模式 */
+  window: {
+    /** 读取当前状态 */
+    getState(): Promise<WindowState>
+    /** 切换置顶 */
+    setAlwaysOnTop(enabled: boolean): Promise<boolean>
+    /** 切换窄栏模式 */
+    setCompact(enabled: boolean): Promise<boolean>
+  }
+}
+
+/** 窗口状态 */
+export interface WindowState {
+  /** 是否置顶 */
+  alwaysOnTop: boolean
+  /** 是否窄栏（笔记）模式 */
+  compact: boolean
 }
 
 export type {

@@ -11,6 +11,7 @@ import {
   toLocation,
   type NoteLocDraft
 } from './notes'
+import { highlightParts } from './note-search'
 
 /**
  * 笔记位置输入区。
@@ -149,7 +150,8 @@ export function NoteItem({
   note,
   onUpdate,
   onError,
-  compact = false
+  compact = false,
+  highlight = []
 }: {
   book: Book
   note: Note
@@ -157,6 +159,8 @@ export function NoteItem({
   onError: (msg: string) => void
   /** 紧凑模式：汇总页里隐藏部分操作 */
   compact?: boolean
+  /** 搜索关键词，命中的词会在正文里高亮 */
+  highlight?: string[]
 }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(note.text)
@@ -270,11 +274,25 @@ export function NoteItem({
 
   return (
     <div className="note-item">
-      <div className="note-text">{note.text}</div>
+      <div className="note-text">
+        {highlight.length ? (
+          <HighlightedText text={note.text} words={highlight} />
+        ) : (
+          note.text
+        )}
+      </div>
       <NoteImages images={note.images ?? []} />
       <div className="note-meta">
         <span>{formatNoteTime(note.createdAt)}</span>
-        {note.chapterTitle && <span className="note-loc">{note.chapterTitle}</span>}
+        {note.chapterTitle && (
+          <span className="note-loc">
+            {highlight.length ? (
+              <HighlightedText text={note.chapterTitle} words={highlight} />
+            ) : (
+              note.chapterTitle
+            )}
+          </span>
+        )}
       </div>
       <div className="note-actions">
         <button
@@ -299,6 +317,21 @@ export function NoteItem({
 }
 
 /**
+ * 带高亮的文本。
+ * 把命中的关键词包在 <mark> 里。
+ */
+export function HighlightedText({ text, words }: { text: string; words: string[] }) {
+  const parts = highlightParts(text, words)
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.hit ? <mark key={i} className="note-highlight">{p.text}</mark> : <span key={i}>{p.text}</span>
+      )}
+    </>
+  )
+}
+
+/**
  * 按章节分组的笔记列表。
  * 每组内部支持拖拽排序（默认还是按时间倒序，拖过才按手动顺序）。
  */
@@ -306,12 +339,15 @@ export function NoteGroups({
   book,
   notes,
   onUpdate,
-  onError
+  onError,
+  highlight = []
 }: {
   book: Book
   notes: Note[]
   onUpdate: (book: Book) => void
   onError: (msg: string) => void
+  /** 搜索关键词，命中的词会在正文里高亮 */
+  highlight?: string[]
 }) {
   const groups = groupNotes(notes)
   return (
@@ -324,6 +360,7 @@ export function NoteGroups({
           notes={g.notes}
           onUpdate={onUpdate}
           onError={onError}
+          highlight={highlight}
         />
       ))}
     </div>
@@ -336,13 +373,16 @@ function NoteGroupBlock({
   title,
   notes,
   onUpdate,
-  onError
+  onError,
+  highlight = []
 }: {
   book: Book
   title: string
   notes: Note[]
   onUpdate: (book: Book) => void
   onError: (msg: string) => void
+  /** 搜索关键词，命中的词会在正文里高亮 */
+  highlight?: string[]
 }) {
   // 正在被拖动的笔记 id
   const dragId = useRef<string | null>(null)
@@ -408,7 +448,13 @@ function NoteGroupBlock({
           <span className="drag-handle note-drag-handle" title="拖拽排序（仅在本章节内）">
             ⠿
           </span>
-          <NoteItem book={book} note={n} onUpdate={onUpdate} onError={onError} />
+          <NoteItem
+            book={book}
+            note={n}
+            onUpdate={onUpdate}
+            onError={onError}
+            highlight={highlight}
+          />
         </div>
       ))}
     </div>

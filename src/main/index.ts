@@ -1,12 +1,13 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { registerIpc } from './ipc'
+import { NORMAL_WIDTH } from './window'
 
 let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1280,
+    width: NORMAL_WIDTH,
     height: 820,
     minWidth: 960,
     minHeight: 600,

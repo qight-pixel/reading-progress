@@ -892,6 +892,16 @@ app.whenReady().then(async () => {
   const lightboxGone = await js<boolean>(`!document.querySelector('.lightbox')`)
   assert(lightboxGone, '按 Esc 关闭了放大预览')
 
+  // hover 图片时鼠标变成小放大镜
+  const imgCursor = await js<string>(`
+    (() => {
+      const img = document.querySelector('.notes-scroll .note-image img');
+      if (!img) return '';
+      return getComputedStyle(img).cursor;
+    })()
+  `)
+  assert(imgCursor === 'zoom-in', `hover 图片时鼠标是小放大镜: ${imgCursor}`)
+
   // 汇总页左侧：拖拽排序（不再是分类排序按钮）
   const sortBtns = await js<number>(`
     document.querySelectorAll('.notes-sidebar-sort .mode-btn').length
@@ -978,6 +988,160 @@ app.whenReady().then(async () => {
   await wait(500)
   const overlayGone = await js<boolean>(`!document.querySelector('.notes-overlay')`)
   assert(overlayGone, '汇总页已关闭')
+
+  // ---- 10c. 汇总页的搜索 ----
+  console.log('\n### 汇总页搜索 ###')
+  // 重新打开汇总页
+  await js(`
+    (() => {
+      const c = [...document.querySelectorAll('.book-card')].find(x => x.textContent.includes('测试之书'));
+      c?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(1200)
+
+  // 搜索框在位置标签汇总的上方
+  const searchBoxPos = await js<{ searchAbove: boolean }>(`
+    (() => {
+      const s = document.querySelector('.notes-search-row');
+      const c = document.querySelector('.notes-chapter-stats');
+      if (!s || !c) return { searchAbove: false };
+      return { searchAbove: s.getBoundingClientRect().top < c.getBoundingClientRect().top };
+    })()
+  `)
+  assert(searchBoxPos.searchAbove, '搜索框在位置标签汇总的上方')
+
+  const totalNotes = await js<number>(`document.querySelectorAll('.notes-scroll .note-item').length`)
+  console.log('  搜索前笔记数:', totalNotes)
+
+  // 输入关键词
+  await js(`
+    (() => {
+      const inp = document.querySelector('.notes-search-input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, '第二章的笔记');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(600)
+  const filteredNotes = await js<number>(`document.querySelectorAll('.notes-scroll .note-item').length`)
+  console.log('  搜索后笔记数:', filteredNotes)
+  assert(filteredNotes > 0, `搜到了 ${filteredNotes} 条`)
+  assert(filteredNotes < totalNotes, `搜索确实过滤了（${totalNotes} -> ${filteredNotes}）`)
+
+  // 命中的关键词高亮
+  const hasHighlight = await js<boolean>(`!!document.querySelector('.note-highlight')`)
+  assert(hasHighlight, '命中的关键词高亮了')
+  const hlText = await js<string>(`document.querySelector('.note-highlight')?.textContent ?? ''`)
+  assert(hlText.includes('第二章的笔记'), `高亮的是命中的词：${hlText}`)
+
+  // 搜别的书里的笔记
+  await js(`
+    (() => {
+      const inp = document.querySelector('.notes-search-input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, '第二本书的笔记');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(600)
+  const otherHitGroup = await js<boolean>(`!!document.querySelector('.notes-other-hits')`)
+  assert(otherHitGroup, '搜到别的书里的笔记时，单独列在下面')
+  const otherHitBook = await js<string>(
+    `document.querySelector('.notes-other-hit-book')?.innerText ?? ''`
+  )
+  assert(otherHitBook.includes('第二本书'), `标注了来自哪本书：${otherHitBook}`)
+
+  // 搜不到的东西
+  await js(`
+    (() => {
+      const inp = document.querySelector('.notes-search-input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, '绝对不存在的关键词xyz');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(600)
+  const emptyState = await js<string>(`document.querySelector('.notes-scroll .empty')?.innerText ?? ''`)
+  assert(emptyState.length > 0, `没有匹配时显示空状态：${emptyState.replace(/\n/g, ' | ')}`)
+  assert(emptyState.includes('没有匹配'), '空状态说明了没有匹配')
+
+  // 清空搜索
+  await js(`document.querySelector('.notes-search-clear')?.click(); true`)
+  await wait(600)
+  const afterClear = await js<number>(`document.querySelectorAll('.notes-scroll .note-item').length`)
+  assert(afterClear === totalNotes, `清空后恢复显示全部（${afterClear} 条）`)
+  const clearGone = await js<boolean>(`!document.querySelector('.notes-search-clear')`)
+  assert(clearGone, '清空后清空按钮消失了')
+
+  // ---- 10d. 位置标签可点击筛选 ----
+  console.log('\n### 位置标签筛选 ###')
+  const chipCount = await js<number>(`document.querySelectorAll('.notes-stat-chip').length`)
+  assert(chipCount > 0, `有 ${chipCount} 个位置标签`)
+  // 位置标签应该能点（是 button 元素）
+  const chipsAreButtons = await js<boolean>(`
+    [...document.querySelectorAll('.notes-stat-chip')].every(b => b.tagName === 'BUTTON')
+  `)
+  assert(chipsAreButtons, '位置标签是可点击的按钮')
+
+  const chipTitle = await js<string>(
+    `document.querySelector('.notes-stat-chip')?.innerText.replace(/\\d+$/, '').trim() ?? ''`
+  )
+  await js(`document.querySelector('.notes-stat-chip')?.click(); true`)
+  await wait(600)
+  const chipActive = await js<boolean>(
+    `document.querySelector('.notes-stat-chip')?.classList.contains('active') ?? false`
+  )
+  assert(chipActive, `点「${chipTitle}」后高亮了`)
+  const chipFiltered = await js<number>(`document.querySelectorAll('.notes-scroll .note-item').length`)
+  assert(chipFiltered > 0, `筛选后还有 ${chipFiltered} 条`)
+  // 筛选后只剩那个位置的笔记
+  const allInChip = await js<string>(`
+    (() => {
+      const chips = [...document.querySelectorAll('.notes-stat-chip')];
+      const active = chips.find(c => c.classList.contains('active'));
+      if (!active) return 'NOACTIVE';
+      const title = active.innerText.replace(/\\d+$/, '').trim();
+      const groups = [...document.querySelectorAll('.notes-scroll .note-group-title')].map(g => g.textContent.replace(/\\d+$/, '').trim());
+      return JSON.stringify({ title, groups });
+    })()
+  `)
+  console.log('  筛选调试:', allInChip)
+  const chipOk = (() => {
+    try {
+      const o = JSON.parse(allInChip)
+      return Array.isArray(o.groups) && o.groups.length > 0 && o.groups.every((g) => g === o.title)
+    } catch {
+      return false
+    }
+  })()
+  assert(chipOk, `筛选后只显示那个位置的笔记: ${allInChip}`)
+
+  // 再点一次取消
+  await js(`document.querySelector('.notes-stat-chip.active')?.click(); true`)
+  await wait(600)
+  const chipCleared = await js<boolean>(
+    `!document.querySelector('.notes-stat-chip.active')`
+  )
+  assert(chipCleared, '再点一次取消了选择')
+  const afterChipClear = await js<number>(`document.querySelectorAll('.notes-scroll .note-item').length`)
+  assert(afterChipClear === totalNotes, `取消后恢复显示全部（${afterChipClear} 条）`)
+
+  // 关闭汇总页
+  await js(`document.querySelector('.notes-header .btn-icon').click(); true`)
+  await wait(500)
 
   // ---- 11. 卡片上删除书籍 ----
   console.log('\n### 卡片删除书籍 ###')
@@ -1536,6 +1700,45 @@ app.whenReady().then(async () => {
   assert(promptText.includes('进度修改'), `提醒里列出了未保存的东西：${promptText.replace(/\n/g, ' | ')}`)
   assert(promptText.includes('保存并关闭'), '提醒里有「保存并关闭」按钮')
 
+  // 弹窗内容居中：标题、正文、按钮都居中，按钮离边缘有距离
+  const modalLayout = await js<string>(`
+    (() => {
+      const m = document.querySelector('.unsaved-modal');
+      if (!m) return 'NO_MODAL';
+      const mr = m.getBoundingClientRect();
+      const header = m.querySelector('.modal-header');
+      const body = m.querySelector('.modal-body');
+      const footer = m.querySelector('.modal-footer');
+      const btn = [...m.querySelectorAll('.modal-footer button')].find(b => b.textContent.includes('保存并关闭'));
+      const info = {
+        bodyAlign: body ? getComputedStyle(body).textAlign : '',
+        headerJustify: header ? getComputedStyle(header).justifyContent : '',
+        footerJustify: footer ? getComputedStyle(footer).justifyContent : '',
+        btnCenter: btn ? Math.round((btn.getBoundingClientRect().left + btn.getBoundingClientRect().right) / 2) : 0,
+        modalCenter: Math.round((mr.left + mr.right) / 2),
+        btnRightGap: btn ? Math.round(mr.right - btn.getBoundingClientRect().right) : 0
+      };
+      return JSON.stringify(info);
+    })()
+  `)
+  console.log('  弹窗布局:', modalLayout)
+  const layout = JSON.parse(modalLayout) as {
+    bodyAlign: string
+    headerJustify: string
+    footerJustify: string
+    btnCenter: number
+    modalCenter: number
+    btnRightGap: number
+  }
+  assert(layout.bodyAlign === 'center', `正文居中: ${layout.bodyAlign}`)
+  assert(layout.headerJustify === 'center', `标题居中: ${layout.headerJustify}`)
+  assert(layout.footerJustify === 'center', `按钮整排居中: ${layout.footerJustify}`)
+  assert(
+    Math.abs(layout.btnCenter - layout.modalCenter) < 60,
+    `按钮离边缘有距离（按钮中心 ${layout.btnCenter}，弹窗中心 ${layout.modalCenter}）`
+  )
+  assert(layout.btnRightGap >= 16, `按钮右边留了间距: ${layout.btnRightGap}px`)
+
   // 选「保存并关闭」
   await js(`
     (() => {
@@ -1587,6 +1790,124 @@ app.whenReady().then(async () => {
   assert(closedAfterDiscard, '选「放弃改动」后详情关闭了')
   const noteCount = store.get().books.find((b) => b.meta.title === '我的纸质书')?.notes.length ?? 0
   assert(noteCount === 0, `放弃后笔记没被提交（${noteCount} 条）`)
+
+  // ---- 置顶 / 笔记模式 ----
+  console.log('\n### 置顶与笔记模式 ###')
+  // 工具栏里有这两个按钮
+  const hasTopBtn = await js<boolean>(`
+    [...document.querySelectorAll('.toolbar button')].some(b => b.textContent.includes('置顶'))
+  `)
+  assert(hasTopBtn, '工具栏有「置顶」按钮')
+  const hasCompactBtn = await js<boolean>(`
+    [...document.querySelectorAll('.toolbar button')].some(b => b.textContent.includes('笔记模式'))
+  `)
+  assert(hasCompactBtn, '工具栏有「笔记模式」按钮')
+
+  // 点置顶：按钮状态变了，主进程也真的置顶了
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.toolbar button')].find(x => x.textContent.includes('置顶'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(700)
+  const topOn = await js<boolean>(`
+    [...document.querySelectorAll('.toolbar button')].some(b => b.textContent.includes('已置顶'))
+  `)
+  assert(topOn, '点了之后按钮变成「已置顶」')
+  const reallyOnTop = await win.isAlwaysOnTop()
+  assert(reallyOnTop, '窗口真的置顶了')
+  // 再点一次取消
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.toolbar button')].find(x => x.textContent.includes('置顶'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(700)
+  const topOff = await win.isAlwaysOnTop()
+  assert(!topOff, '再点一次取消置顶')
+
+  // 点笔记模式：窗口变窄，侧栏和卡片列表都藏起来
+  const widthBefore = await js<number>(`
+    (() => { const w = window.innerWidth; return w; })()
+  `)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.toolbar button')].find(x => x.textContent.includes('笔记模式'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(1200)
+  const compactState = await js<string>(`
+    (() => {
+      const body = document.querySelector('.body');
+      const sidebar = document.querySelector('.sidebar');
+      const content = document.querySelector('.content');
+      const dock = document.querySelector('.detail-note-dock');
+      return JSON.stringify({
+        compactClass: body?.classList.contains('compact') ?? false,
+        sidebarHidden: sidebar ? getComputedStyle(sidebar).display === 'none' : false,
+        contentHidden: content ? getComputedStyle(content).display === 'none' : false,
+        hasDock: !!dock,
+        innerWidth: window.innerWidth
+      });
+    })()
+  `)
+  console.log('  笔记模式:', compactState)
+  const cs = JSON.parse(compactState) as {
+    compactClass: boolean
+    sidebarHidden: boolean
+    contentHidden: boolean
+    hasDock: boolean
+    innerWidth: number
+  }
+  assert(cs.compactClass, 'body 上加了 compact 类')
+  assert(cs.sidebarHidden, '左侧栏隐藏了')
+  assert(cs.contentHidden, '卡片列表隐藏了')
+  assert(cs.hasDock, '笔记输入框固定在底部')
+  assert(cs.innerWidth < widthBefore, `窗口变窄了（${widthBefore} -> ${cs.innerWidth}）`)
+  assert(cs.innerWidth <= 420, `宽度缩到详情栏附近: ${cs.innerWidth}`)
+
+  // 笔记输入框在窄栏时可见
+  const dockVisible = await js<boolean>(`
+    (() => {
+      const d = document.querySelector('.detail-note-dock textarea');
+      if (!d) return false;
+      const r = d.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    })()
+  `)
+  assert(dockVisible, '窄栏时笔记输入框可见，可以直接粘贴')
+
+  // 关掉笔记模式，恢复正常宽度
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.toolbar button')].find(x => x.textContent.includes('笔记模式'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(1200)
+  const restored = await js<string>(`
+    JSON.stringify({
+      compactClass: document.querySelector('.body')?.classList.contains('compact') ?? false,
+      sidebarHidden: (() => { const s = document.querySelector('.sidebar'); return s ? getComputedStyle(s).display === 'none' : false; })(),
+      innerWidth: window.innerWidth
+    })
+  `)
+  console.log('  恢复正常:', restored)
+  const rs = JSON.parse(restored) as {
+    compactClass: boolean
+    sidebarHidden: boolean
+    innerWidth: number
+  }
+  assert(!rs.compactClass, '关掉后 compact 类去掉了')
+  assert(!rs.sidebarHidden, '左侧栏又回来了')
+  assert(rs.innerWidth > 800, `宽度恢复了: ${rs.innerWidth}`)
 
   // 截图存档
   const shot = await win.webContents.capturePage()

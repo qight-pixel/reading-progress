@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell, clipboard } from 'electron'
+import { ipcMain, dialog, shell, clipboard, BrowserWindow } from 'electron'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { app } from 'electron'
@@ -16,6 +16,11 @@ import {
   saveNoteImageFromDataUrl
 } from './note-images'
 import { resolvePercent } from '../shared/progress'
+import {
+  getWindowState,
+  setAlwaysOnTop,
+  setCompact
+} from './window'
 import type { BookMeta, Chapter, Note, NotePosition, ProgressRecord, ReadingStatus, Tag } from '../shared/types'
 import type { ReaderKind } from '../shared/api'
 
@@ -532,6 +537,19 @@ export function registerIpc(): void {
   ipcMain.handle('app:copyText', (_e, text: string) => {
     clipboard.writeText(String(text ?? ''))
     return true
+  })
+
+  // ---- 窗口状态（置顶 / 窄栏笔记模式） ----
+  ipcMain.handle('window:getState', () => getWindowState())
+
+  /** 切换置顶：置顶后切到别的应用阅读，工具窗口仍然浮在上面 */
+  ipcMain.handle('window:setAlwaysOnTop', (e, enabled: boolean) => {
+    return setAlwaysOnTop(BrowserWindow.fromWebContents(e.sender), Boolean(enabled))
+  })
+
+  /** 切换窄栏模式：把窗口缩到只够显示详情栏，不挡阅读页面 */
+  ipcMain.handle('window:setCompact', (e, enabled: boolean) => {
+    return setCompact(BrowserWindow.fromWebContents(e.sender), Boolean(enabled))
   })
 }
 

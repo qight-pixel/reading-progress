@@ -31,6 +31,11 @@ interface Props {
   onError: (msg: string) => void
   /** 打开全屏笔记汇总页 */
   onOpenNotes: () => void
+  /**
+   * 窄栏（笔记）模式。
+   * 这时笔记输入框固定在面板底部，边读边记不用滚动去找。
+   */
+  compact?: boolean
 }
 
 const READER_OPTIONS: { kind: ReaderKind; label: string }[] = [
@@ -99,7 +104,8 @@ export function BookDetail({
   onOpen,
   onOpenUrl,
   onError,
-  onOpenNotes
+  onOpenNotes,
+  compact = false
 }: Props) {
   const [form, setForm] = useState<ProgressForm>(() => formOf(book))
   const [newTagName, setNewTagName] = useState('')
@@ -566,6 +572,7 @@ export function BookDetail({
           onUpdate={onUpdate}
           onError={onError}
           onOpenFull={onOpenNotes}
+          compact={compact}
         />
 
         {/* 章节列表 */}
@@ -666,6 +673,13 @@ export function BookDetail({
           )}
         </section>
       </div>
+
+      {/* 窄栏（笔记）模式：输入框吸在面板底部，随时可以粘贴记笔记 */}
+      {compact && (
+        <div className="detail-note-dock">
+          <NoteComposer book={book} onUpdate={onUpdate} onError={onError} />
+        </div>
+      )}
     </div>
   )
 }
@@ -675,13 +689,16 @@ function NotesSection({
   book,
   onUpdate,
   onError,
-  onOpenFull
+  onOpenFull,
+  compact = false
 }: {
   book: Book
   onUpdate: (book: Book) => void
   onError: (msg: string) => void
   /** 打开全屏笔记汇总页 */
   onOpenFull: () => void
+  /** 窄栏模式：输入框固定在面板底部，不在这里渲染 */
+  compact?: boolean
 }) {
   const notes = book.notes ?? []
 
@@ -694,7 +711,9 @@ function NotesSection({
         </button>
       </h3>
 
-      <NoteComposer book={book} onUpdate={onUpdate} onError={onError} />
+      {compact ? null : (
+        <NoteComposer book={book} onUpdate={onUpdate} onError={onError} />
+      )}
 
       {notes.length === 0 ? (
         <div className="field-empty">还没有笔记</div>

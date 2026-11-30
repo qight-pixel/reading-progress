@@ -839,6 +839,7 @@ select {
   flex: none;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
@@ -854,9 +855,165 @@ select {
   border: 1px solid var(--border);
   padding: 2px 8px;
   border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 
-.notes-stat-count {
+.notes-stat-chip:hover {
+  color: var(--text);
+  border-color: var(--text-faint);
+}
+
+.notes-stat-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.notes-stat-chip.active .notes-stat-count {
+  color: #fff;
+}
+
+.notes-stat-clear {
+  font-size: 11px;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.notes-stat-clear:hover {
+  background: var(--bg-hover);
+}
+
+/* ---------- 汇总页的搜索框 ---------- */
+.notes-search-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notes-search-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.12s;
+}
+
+.notes-search-box:focus-within {
+  border-color: var(--accent);
+}
+
+.notes-search-icon {
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+.notes-search-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.notes-search-input::placeholder {
+  color: var(--text-faint);
+}
+
+/* 去掉 Safari 自带的搜索清除按钮，统一用自己的 */
+.notes-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.notes-search-clear {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--bg-hover);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.notes-search-clear:hover {
+  color: var(--text);
+}
+
+.notes-search-status {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 搜索命中的高亮 ---------- */
+.note-highlight {
+  background: rgba(255, 204, 0, 0.32);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+/* ---------- 其他条目里的匹配结果 ---------- */
+.notes-other-hits {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.notes-other-hits-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  letter-spacing: 0.03em;
+}
+
+.notes-other-hit-group {
+  margin-bottom: 18px;
+}
+
+.notes-other-hit-book {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.notes-other-hit-book:hover {
+  border-color: var(--accent);
+}
+
+.notes-other-hit-count {
+  font-size: 11px;
   font-weight: 600;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
@@ -1283,6 +1440,8 @@ select {
   max-height: 180px;
   display: block;
   object-fit: cover;
+  /* hover 时变成小放大镜，提示可以点开看 */
+  cursor: zoom-in;
 }
 
 .note-image-remove {
@@ -1361,6 +1520,37 @@ select {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* ---------- 窄栏（笔记）模式 ---------- */
+/* 侧栏和卡片列表都藏起来，只留详情栏 */
+.body.compact .sidebar,
+.body.compact .content {
+  display: none;
+}
+
+.body.compact .detail-panel {
+  width: 100%;
+  border-left: none;
+}
+
+/* 窄栏时笔记输入框吸在底部 */
+.detail-note-dock {
+  flex: none;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  padding: 10px 12px 12px;
+}
+
+/* 窄栏时详情栏里的东西挤一挤，省地方 */
+.detail-note-dock .note-add textarea {
+  min-height: 54px;
+}
+
+/* 置顶 / 笔记模式按钮的选中态 */
+.btn.toggle-on {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .detail-header {
@@ -1879,17 +2069,35 @@ select {
   width: 400px;
 }
 
+/* 标题、正文、按钮整体居中 */
+.unsaved-modal .modal-header {
+  justify-content: center;
+  padding: 16px 20px;
+}
+
+.unsaved-modal .modal-body {
+  padding: 20px 24px;
+  text-align: center;
+}
+
+.unsaved-modal .modal-footer {
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 20px 18px;
+}
+
 .unsaved-intro {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   font-size: 13px;
   color: var(--text-dim);
 }
 
 .unsaved-list {
-  margin: 0 0 12px;
-  padding-left: 20px;
+  margin: 0 auto 14px;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.9;
 }
 
 .unsaved-list li {

@@ -39,6 +39,10 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   // 关详情面板时，如果有未保存的内容，先弹确认框
   const [pendingClose, setPendingClose] = useState(false)
+  // 窗口置顶：切到别的应用阅读时，工具浮在上面
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false)
+  // 窄栏（笔记）模式：窗口缩到只显示详情栏，不挡阅读页面
+  const [compact, setCompact] = useState(false)
   const unsaved = useUnsaved()
 
   const refresh = useCallback(async () => {
@@ -50,6 +54,29 @@ export default function App() {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  /**
+   * 读一下窗口状态。
+   * 正常情况下都是默认（不置顶、正常宽度），但主进程可能已经切过了，
+   * 这里同步一下，免得界面和实际窗口对不上。
+   */
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const s = await window.api.window.getState()
+        if (!cancelled) {
+          setAlwaysOnTop(s.alwaysOnTop)
+          setCompact(s.compact)
+        }
+      } catch {
+        // 老版本没有这个接口，忽略
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -78,6 +105,36 @@ export default function App() {
       cancelled = true
     }
   }, [showToast])
+
+  /** 切换置顶 */
+  const toggleAlwaysOnTop = useCallback(async () => {
+    try {
+      const next = await window.api.window.setAlwaysOnTop(!alwaysOnTop)
+      setAlwaysOnTop(next)
+      showToast(next ? '已置顶，切到别的应用阅读时也不会被盖住' : '已取消置顶')
+    } catch (err) {
+      showToast(friendlyError(err))
+    }
+  }, [alwaysOnTop, showToast])
+
+  /**
+   * 切换窄栏（笔记）模式。
+   * 窄栏时只留详情栏，笔记输入框固定在底部，方便边读边记。
+   */
+  const toggleCompact = useCallback(async () => {
+    try {
+      const next = await window.api.window.setCompact(!compact)
+      setCompact(next)
+      if (next && !selectedId) {
+        // 窄栏只有详情栏，先随便打开一本书
+        const first = data.books[0]
+        if (first) setSelectedId(first.id)
+      }
+      showToast(next ? '已切到笔记模式，窗口缩到详情栏宽度' : '已恢复正常宽度')
+    } catch (err) {
+      showToast(friendlyError(err))
+    }
+  }, [compact, selectedId, data.books, showToast])
 
   const handleAdd = useCallback(async () => {
     setShowAddDialog(true)
@@ -283,24 +340,44 @@ export default function App() {
       <header className="titlebar">
         <div className="titlebar-drag" />
         <div className="titlebar-content">
-          <h1 className="app-title">学习/阅读进度追踪</h1>
+          <h1 className="app-title">
+            {compact ? '笔记' : '学习/阅读进度追踪'}
+          </h1>
           <div className="toolbar">
-            <input
-              className="search-input"
-              placeholder="搜索标题或作者…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <select
-              className="select"
-              value={sortKey}
-              onChange={(e) => setSortKey(e.target.value as SortKey)}
+            {compact ? null : (
+              <>
+                <input
+                  className="search-input"
+                  placeholder="搜索标题或作者…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <select
+                  className="select"
+                  value={sortKey}
+                  onChange={(e) => setSortKey(e.target.value as SortKey)}
+                >
+                  <option value="recent">最近活动</option>
+                  <option value="added">添加时间</option>
+                  <option value="title">标题</option>
+                  <option value="progress">当前进度</option>
+                </select>
+              </>
+            )}
+            <button
+              className={`btn btn-sm ${alwaysOnTop ? 'toggle-on' : ''}`}
+              onClick={() => void toggleAlwaysOnTop()}
+              title="置顶：切到别的应用阅读时，工具浮在上面"
             >
-              <option value="recent">最近活动</option>
-              <option value="added">添加时间</option>
-              <option value="title">标题</option>
-              <option value="progress">当前进度</option>
-            </select>
+              {alwaysOnTop ? '📌 已置顶' : '📌 置顶'}
+            </button>
+            <button
+              className={`btn btn-sm ${compact ? 'toggle-on' : ''}`}
+              onClick={() => void toggleCompact()}
+              title="笔记模式：窗口缩到详情栏宽度，不挡阅读页面"
+            >
+              📖 笔记模式
+            </button>
             <button
               className="btn btn-primary"
               ref={addBtnRef}
@@ -313,7 +390,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="body">
+      <div className={`body ${compact ? 'compact' : ''}`}>
         <aside className="sidebar">
           <div className="filter-group">
             <button
@@ -361,7 +438,7 @@ export default function App() {
         </aside>
 
         <main className="content">
-          {filteredBooks.length === 0 ? (
+          {compact ? null : filteredBooks.length === 0 ? (
             <div className="empty">
               <div className="empty-icon">📚</div>
               <p className="empty-title">
@@ -419,6 +496,7 @@ export default function App() {
             onCreateTag={handleTagCreate}
             onError={showToast}
             onOpenNotes={() => setNotesBookId(selected.id)}
+            compact={compact}
             onOpenUrl={() => void handleOpenUrl(selected.id)}
             onOpen={async (reader) => {
               try {

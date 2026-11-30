@@ -4,6 +4,7 @@ import { KIND_LABELS, STATUS_COLORS, STATUS_LABELS } from '../../../shared/types
 import { resolvePercent } from '../../../shared/progress'
 import { moveItem } from '../../../shared/tags'
 import { NoteComposer, NoteGroups } from './NoteEditor'
+import { matchedNotes, parseQuery, searchAllBooks } from './note-search'
 
 interface Props {
   book: Book
@@ -37,6 +38,14 @@ export function NotesSummary({
   const notes = book.notes ?? []
   const percent = resolvePercent(book.progress, book.meta.totalPages)
 
+  // 搜索关键词
+  const [query, setQuery] = useState('')
+  // 选中的位置标签（null = 不筛选）
+  const [activeChip, setActiveChip] = useState<string | null>(null)
+
+  const words = useMemo(() => parseQuery(query), [query])
+  const searching = words.length > 0
+
   /** 有笔记的条目 */
   const booksWithNotes = useMemo(
     () => books.filter((b) => (b.notes?.length ?? 0) > 0),
@@ -60,7 +69,7 @@ export function NotesSummary({
     return list
   }, [booksWithNotes, bookOrder])
 
-  /** 左侧分两组：书籍（电子书 + 纸质书）和网课 */
+  /** 左侧分两组：书籍（电子书 + 纸质书）和网址 */
   const bookGroup = useMemo(
     () => sortedBooks.filter((b) => b.kind !== 'web'),
     [sortedBooks]
@@ -95,6 +104,44 @@ export function NotesSummary({
     }
     return [...map.entries()].sort((a, b) => b[1] - a[1])
   }, [notes])
+
+  /**
+   * 搜索 + 标签筛选后的笔记。
+   * 两个条件取交集：既要命中关键词，也要落在选中的位置标签里。
+   */
+  const filteredNotes = useMemo(() => {
+    let list = searching ? matchedNotes(book, words) : notes
+    if (activeChip) {
+      list = list.filter((n) => (n.chapterTitle ?? '未指定位置') === activeChip)
+    }
+    return list
+  }, [book, notes, words, searching, activeChip])
+
+  /**
+   * 其他书里的搜索结果。
+   * 当前书的结果已经在主面板显示了，这里只列别的书。
+   */
+  const otherHits = useMemo(() => {
+    if (!searching) return []
+    return searchAllBooks(books, words, book.id).filter((h) => h.book.id !== book.id)
+  }, [books, words, searching, book.id])
+
+  /** 有搜索词但当前书一条都没命中 */
+  const currentEmpty = searching && filteredNotes.length === 0
+
+  /** 点位置标签：选中 / 再点取消 */
+  const toggleChip = (title: string) => {
+    setActiveChip((prev) => (prev === title ? null : title))
+  }
+
+  /** 搜索结果的总条数 */
+  const totalHits = useMemo(() => {
+    if (!searching) return 0
+    return (
+      filteredNotes.length +
+      otherHits.reduce((sum, h) => sum + h.notes.length, 0)
+    )
+  }, [searching, filteredNotes, otherHits])
 
   return (
     <div className="notes-overlay" onClick={onClose}>
@@ -142,14 +189,58 @@ export function NotesSummary({
             </div>
           </header>
 
+          {/* 搜索框：在位置标签汇总的上方 */}
+          <div className="notes-search-row">
+            <div className="notes-search-box">
+              <span className="notes-search-icon">🔍</span>
+              <input
+                className="notes-search-input"
+                type="search"
+                placeholder="搜索笔记内容或位置…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                autoFocus={false}
+              />
+              {query && (
+                <button
+                  className="notes-search-clear"
+                  onClick={() => setQuery('')}
+                  title="清空搜索"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            {searching && (
+              <div className="notes-search-status">
+                找到 {totalHits} 条
+              </div>
+            )}
+          </div>
+
+          {/* 位置标签汇总：可点击筛选 */}
           {groupStats.length > 0 && (
             <div className="notes-chapter-stats">
               {groupStats.map(([title, count]) => (
-                <span key={title} className="notes-stat-chip">
+                <button
+                  key={title}
+                  className={`notes-stat-chip ${activeChip === title ? 'active' : ''}`}
+                  onClick={() => toggleChip(title)}
+                  title={activeChip === title ? '点击取消筛选' : `只看「${title}」的笔记`}
+                >
                   {title}
                   <span className="notes-stat-count">{count}</span>
-                </span>
+                </button>
               ))}
+              {activeChip && (
+                <button
+                  className="notes-stat-clear"
+                  onClick={() => setActiveChip(null)}
+                  title="取消位置筛选"
+                >
+                  显示全部
+                </button>
+              )}
             </div>
           )}
 
@@ -160,8 +251,50 @@ export function NotesSummary({
                 <p className="empty-title">这个条目还没有笔记</p>
                 <p className="empty-sub">在下面写下你的第一条笔记</p>
               </div>
+            ) : currentEmpty ? (
+              <div className="empty">
+                <div className="empty-icon">🔍</div>
+                <p className="empty-title">这本书里没有匹配的笔记</p>
+                <p className="empty-sub">
+                  {activeChip
+                    ? `试试换个关键词，或者点「显示全部」取消位置筛选`
+                    : '换个关键词试试'}
+                </p>
+              </div>
             ) : (
-              <NoteGroups book={book} notes={notes} onUpdate={onUpdate} onError={onError} />
+              <NoteGroups
+                book={book}
+                notes={filteredNotes}
+                onUpdate={onUpdate}
+                onError={onError}
+                highlight={words}
+              />
+            )}
+
+            {/* 其他书里的搜索结果 */}
+            {otherHits.length > 0 && (
+              <div className="notes-other-hits">
+                <div className="notes-other-hits-title">其他条目里的匹配</div>
+                {otherHits.map((h) => (
+                  <div key={h.book.id} className="notes-other-hit-group">
+                    <button
+                      className="notes-other-hit-book"
+                      onClick={() => onSwitchBook(h.book.id)}
+                      title="切换到这个条目"
+                    >
+                      {h.book.meta.title}
+                      <span className="notes-other-hit-count">{h.notes.length}</span>
+                    </button>
+                    <NoteGroups
+                      book={h.book}
+                      notes={h.notes}
+                      onUpdate={onUpdate}
+                      onError={onError}
+                      highlight={words}
+                    />
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
