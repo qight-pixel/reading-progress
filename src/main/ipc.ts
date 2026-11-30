@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell } from 'electron'
+import { ipcMain, dialog, shell, clipboard } from 'electron'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { app } from 'electron'
@@ -507,7 +507,7 @@ export function registerIpc(): void {
   // ---- 导出数据 ----
   ipcMain.handle('app:exportData', async () => {    const result = await dialog.showSaveDialog({
       title: '导出书架数据',
-      defaultPath: join(app.getPath('desktop'), `阅读进度-${new Date().toISOString().slice(0, 10)}.json`),
+      defaultPath: join(app.getPath('desktop'), `进度记录-${new Date().toISOString().slice(0, 10)}.json`),
       filters: [{ name: 'JSON', extensions: ['json'] }]
     })
     if (result.canceled || !result.filePath) return null
@@ -522,6 +522,17 @@ export function registerIpc(): void {
    * "No handler registered" 那种看不懂的错。
    */
   ipcMain.handle('app:version', () => app.getVersion())
+
+  /**
+   * 复制文本到系统剪贴板。
+   *
+   * 用主进程的 clipboard 而不是渲染层的 navigator.clipboard：
+   * 后者要求窗口有焦点 + 用户手势，在某些情况下会静默失败。
+   */
+  ipcMain.handle('app:copyText', (_e, text: string) => {
+    clipboard.writeText(String(text ?? ''))
+    return true
+  })
 }
 
 /**

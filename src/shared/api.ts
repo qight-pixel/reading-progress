@@ -88,6 +88,8 @@ export interface ReadingApi {
     exportData(): Promise<string | null>
     /** 主进程版本号。渲染层用来发现「跑的是旧版本」 */
     version(): Promise<string>
+    /** 复制文本到系统剪贴板 */
+    copyText(text: string): Promise<boolean>
   }
 }
 

@@ -133,7 +133,7 @@ export function NotesSummary({
                 {KIND_LABELS[book.kind]}
                 {book.meta.author ? ` · ${book.meta.author}` : ''}
                 {book.meta.totalPages ? ` · ${book.meta.totalPages} 页` : ''}
-                {` · 阅读进度 ${Math.round(percent)}%`}
+                {` · 进度 ${Math.round(percent)}%`}
               </div>
             </div>
             <div className="notes-header-count">

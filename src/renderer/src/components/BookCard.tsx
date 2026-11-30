@@ -56,7 +56,7 @@ export function BookCard({
       {/* 卡片上的删除入口 */}
       <button
         className={`card-delete ${confirmRemove ? 'confirming' : ''}`}
-        title={confirmRemove ? '再次点击确认删除' : '从书架移除'}
+        title={confirmRemove ? '再次点击确认删除' : '从内容库移除'}
         onClick={(e) => {
           e.stopPropagation()
           if (confirmRemove) {
@@ -141,10 +141,7 @@ export function BookCard({
           <button className="btn btn-sm" onClick={onOpenUrl}>
             打开网页
           </button>
-        ) : book.kind === 'paper' ? (
-          // 纸质书没有文件，没什么可打开的
-          <span className="card-actions-empty">{KIND_LABELS.paper}</span>
-        ) : (
+        ) : book.kind === 'paper' ? null : (
           <>
             <button className="btn btn-sm" onClick={() => setMenuOpen((v) => !v)}>
               打开

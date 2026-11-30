@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Book, BookMeta, ReadingStatus, Tag } from '../../../shared/types'
 import {
   KIND_LABELS,
@@ -14,6 +14,8 @@ import {
   currentChapterName
 } from '../../../shared/progress'
 import { NoteComposer, NoteGroups } from './NoteEditor'
+import { useUnsaved } from './unsaved'
+import { copyText } from '../clipboard'
 import type { ReaderKind } from '../../../shared/api'
 
 interface Props {
@@ -102,12 +104,37 @@ export function BookDetail({
   const [form, setForm] = useState<ProgressForm>(() => formOf(book))
   const [newTagName, setNewTagName] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(false)
+  // 「复制网址」按钮的成功反馈：复制后文字变成「已复制」
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<number | null>(null)
+  const { register } = useUnsaved()
 
   // 切换书籍时重置表单
   useEffect(() => {
     setForm(formOf(book))
     setConfirmRemove(false)
+    setCopied(false)
   }, [book.id])
+
+  // 组件卸载时清掉定时器
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) window.clearTimeout(copyTimer.current)
+    }
+  }, [])
+
+  /** 复制网址，成功后按钮文字变成「已复制」 */
+  const copyUrl = async () => {
+    if (!book.url) return
+    const ok = await copyText(book.url)
+    if (!ok) {
+      onError('复制失败，请手动选中网址复制')
+      return
+    }
+    setCopied(true)
+    if (copyTimer.current) window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopied(false), 2000)
+  }
 
   const chapters = book.meta.chapters
 
@@ -207,6 +234,19 @@ export function BookDetail({
     }
   }
 
+  // 进度改了但没保存时，登记到「未保存」列表里
+  const saveRef = useRef(save)
+  saveRef.current = save
+  useEffect(() => {
+    if (!dirty) return
+    return register({
+      label: '进度修改',
+      save: async () => {
+        await saveRef.current()
+      }
+    })
+  }, [dirty, register])
+
   const setStatus = async (status: ReadingStatus) => {
     const updated = await window.api.books.updateStatus(book.id, status)
     onUpdate(updated)
@@ -230,9 +270,9 @@ export function BookDetail({
   }
 
   const lastRead = useMemo(() => {
-    if (!book.progress.lastReadAt) return '还没读过'
+    if (!book.progress.lastReadAt) return '还没开始'
     const d = new Date(book.progress.lastReadAt)
-    return `上次阅读：${d.toLocaleString('zh-CN', {
+    return `上次进行：${d.toLocaleString('zh-CN', {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -267,7 +307,7 @@ export function BookDetail({
                 className="input"
                 value={form.title}
                 onChange={(e) => set('title', e.target.value)}
-                placeholder="书名"
+                placeholder="标题"
               />
               <input
                 className="input"
@@ -300,11 +340,11 @@ export function BookDetail({
               </button>
               {book.url && (
                 <button
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => void navigator.clipboard.writeText(book.url!)}
+                  className={`btn btn-sm btn-ghost ${copied ? 'copied' : ''}`}
+                  onClick={() => void copyUrl()}
                   title="复制网址"
                 >
-                  复制网址
+                  {copied ? '已复制' : '复制网址'}
                 </button>
               )}
             </>
@@ -330,27 +370,15 @@ export function BookDetail({
           )}
         </div>
 
-        {/* 网课网址 */}
-        {book.kind === 'web' && book.url && (
-          <section className="section">
-            <h3 className="section-title">网址</h3>
-            <div className="file-path web-url" title={book.url}>
-              {book.url}
-            </div>
-          </section>
-        )}
-
         {/* 进度 */}
         <section className="section">
-          <h3 className="section-title">
-            {book.kind === 'web' ? '学习进度' : '阅读进度'}
-          </h3>
+          <h3 className="section-title">进度</h3>
 
           <div className="progress-editor">
             {/* 百分比 + 页码：合在一起，双向联动 */}
             <div className="field">
               <label className="field-label">
-                {book.kind === 'web' ? '学习进度' : '阅读进度'}
+                进度
                 <span className="field-hint-inline">
                   {book.kind === 'web'
                     ? '（拖动滑块或改「已看」都行）'
@@ -513,7 +541,7 @@ export function BookDetail({
 
         {/* 状态 */}
         <section className="section">
-          <h3 className="section-title">阅读状态</h3>
+          <h3 className="section-title">状态</h3>
           <div className="status-row">
             {READING_STATUSES.map((s) => (
               <button
@@ -613,7 +641,7 @@ export function BookDetail({
               {book.filePath}
             </div>
           ) : (
-            <div className="field-hint">纸质书没有文件，只记录阅读进度</div>
+            <div className="field-hint">纸质书没有文件，只记录进度</div>
           )}
           <div className="detail-submeta">
             添加于 {new Date(book.addedAt).toLocaleDateString('zh-CN')}
@@ -623,7 +651,7 @@ export function BookDetail({
         <section className="section">
           {confirmRemove ? (
             <div className="confirm-row">
-              <span>确定要移除这本书吗？（不会删除原文件）</span>
+              <span>确定要移除这个条目吗？（不会删除原文件）</span>
               <button className="btn btn-danger btn-sm" onClick={onRemove}>
                 确认移除
               </button>
@@ -633,7 +661,7 @@ export function BookDetail({
             </div>
           ) : (
             <button className="btn btn-ghost btn-sm" onClick={() => setConfirmRemove(true)}>
-              从书架移除
+              从内容库移除
             </button>
           )}
         </section>

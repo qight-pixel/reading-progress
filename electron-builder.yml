@@ -1,5 +1,5 @@
 appId: com.night.readingprogress
-productName: 阅读进度记录
+productName: 学习阅读进度追踪
 directories:
   output: release
   buildResources: build

@@ -11,7 +11,7 @@ function createWindow(): void {
     minWidth: 960,
     minHeight: 600,
     show: false,
-    title: '阅读进度记录',
+    title: '学习/阅读进度追踪',
     titleBarStyle: 'hiddenInset',
     backgroundColor: '#1c1c1e',
     webPreferences: {

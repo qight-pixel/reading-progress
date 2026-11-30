@@ -135,6 +135,30 @@ app.whenReady().then(async () => {
   const js = <T>(code: string): Promise<T> =>
     win.webContents.executeJavaScript(code) as Promise<T>
 
+  /**
+   * 关闭详情面板。
+   * 有未保存内容时会弹确认框，测试里统一选「放弃改动」，
+   * 保证后续步骤是在干净状态下进行的。
+   */
+  const closeDetail = async (discard = true) => {
+    await js(`document.querySelector('.detail-header button')?.click(); true`)
+    await wait(500)
+    // 如果弹了未保存提醒，处理掉
+    const hasModal = await js<boolean>(`!!document.querySelector('.unsaved-modal')`)
+    if (hasModal) {
+      const label = discard ? '放弃改动' : '保存并关闭'
+      await js(`
+        (() => {
+          const b = [...document.querySelectorAll('.unsaved-modal button')]
+            .find(x => x.textContent.includes('${label}'));
+          b?.click();
+          return true;
+        })()
+      `)
+      await wait(800)
+    }
+  }
+
   // 打开详情
   await js(`document.querySelector('.book-card').click(); true`)
   await wait(600)
@@ -608,17 +632,20 @@ app.whenReady().then(async () => {
   const locTip = await js<string>(`document.querySelector('.note-loc-tip')?.innerText ?? ''`)
   assert(locTip.length > 0, `有补充说明: ${locTip}`)
 
-  // ---- 9b. 阅读进度在阅读状态上面 ----
+  // ---- 9b. 进度区块在状态区块上面 ----
   const sectionOrder = await js<string[]>(`
     [...document.querySelectorAll('.detail-scroll > .section > .section-title')]
       .map(e => e.textContent.replace(/\\d+\\s*条/, '').trim())
   `)
   console.log('  详情页区块顺序:', sectionOrder.join(' -> '))
-  const progressIdx = sectionOrder.findIndex((t) => t.includes('阅读进度'))
-  const statusIdx = sectionOrder.findIndex((t) => t.includes('阅读状态'))
-  assert(progressIdx >= 0, '有阅读进度区块')
-  assert(statusIdx >= 0, '有阅读状态区块')
-  assert(progressIdx < statusIdx, `阅读进度在阅读状态前面（${progressIdx} < ${statusIdx}）`)
+  const progressIdx = sectionOrder.findIndex((t) => t.includes('进度'))
+  const statusIdx = sectionOrder.findIndex((t) => t === '状态')
+  assert(progressIdx >= 0, '有进度区块')
+  assert(statusIdx >= 0, '有状态区块')
+  assert(progressIdx < statusIdx, `进度在状态前面（${progressIdx} < ${statusIdx}）`)
+
+  // ---- 9b2. 网址条目的详情里网址只出现一次 ----
+  // （在打开网址条目的那节里检查，这里先跳过）
 
   // ---- 9c. 笔记排序：章节分组按最新笔记时间倒序，组内按创建时间倒序 ----
   const noteOrder = await js<any[]>(`
@@ -954,8 +981,7 @@ app.whenReady().then(async () => {
 
   // ---- 11. 卡片上删除书籍 ----
   console.log('\n### 卡片删除书籍 ###')
-  await js(`document.querySelector('.detail-header button').click(); true`) // 关闭详情
-  await wait(400)
+  await closeDetail() // 关闭详情
   const booksBefore = store.get().books.length
   assert(booksBefore === 4, `删除前有 ${booksBefore} 本书`)
   const hasDelete = await js<boolean>(`!!document.querySelector('.card-delete')`)
@@ -974,8 +1000,7 @@ app.whenReady().then(async () => {
   console.log('\n### 纸质书与网课 ###')
 
   // 打开详情前先关掉可能开着的浮层
-  await js(`document.querySelector('.detail-header button')?.click(); true`)
-  await wait(300)
+  await closeDetail()
 
   // 找到纸质书卡片（按标题）
   const openPaper = await js<boolean>(`
@@ -1021,8 +1046,7 @@ app.whenReady().then(async () => {
   assert(paperPct === '42', `纸质书改页码联动百分比：${paperPct}%`)
 
   // 切到网课
-  await js(`document.querySelector('.detail-header button').click(); true`)
-  await wait(400)
+  await closeDetail()
   const openWeb = await js<boolean>(`
     (() => {
       const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('网课测试'));
@@ -1042,6 +1066,14 @@ app.whenReady().then(async () => {
   assert(webHasOpenUrl, '网课有「打开网页」按钮')
   const webHasReader = await js<boolean>(`!!document.querySelector('.reader-buttons')`)
   assert(!webHasReader, '网课没有「用阅读器打开」按钮')
+
+  // 网址在详情里只出现一次（顶部不再重复一遍）
+  const webUrlCount = await js<number>(
+    `document.querySelectorAll('.detail-scroll .web-url').length`
+  )
+  assert(webUrlCount === 1, `网址只显示一次（实际 ${webUrlCount} 次）`)
+  const urlText = await js<string>(`document.querySelector('.detail-scroll .web-url')?.innerText ?? ''`)
+  assert(urlText.includes('http'), `网址显示在详情里：${urlText}`)
 
   // 网课显示「已看 / 总量 + 单位」（输入框的值要用 value 读，不是 innerText）
   const ratioValues = await js<string[]>(`
@@ -1125,8 +1157,7 @@ app.whenReady().then(async () => {
   assert(unitSaved.progressUnit === '讲', `改了单位存成 ${unitSaved.progressUnit}`)
 
   // 网课卡片上显示「已看 / 总量」
-  await js(`document.querySelector('.detail-header button').click(); true`)
-  await wait(500)
+  await closeDetail()
   const cardRatio = await js<string>(`
     (() => {
       const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('网课测试'));
@@ -1334,6 +1365,228 @@ app.whenReady().then(async () => {
   assert(!!paperAdded, '纸质书添加成功了')
   assert(paperAdded?.kind === 'paper', `类型是 paper：${paperAdded?.kind}`)
   assert(!paperAdded?.filePath, '纸质书没有文件路径')
+
+  // ---- 多媒介文案 ----
+  console.log('\n### 多媒介文案 ###')
+
+  // 左侧状态筛选用的是通用词，不是「想读 / 在读」那套
+  const sidebarStatuses = await js<string[]>(`
+    [...document.querySelectorAll('.sidebar .filter-item')].map(b => b.innerText.trim())
+  `)
+  console.log('  侧边栏状态:', sidebarStatuses.join(' / '))
+  const newStatusWords = ['待开始', '进行中', '搁置中', '已完成', '需回顾']
+  for (const w of newStatusWords) {
+    assert(
+      sidebarStatuses.some((s) => s.includes(w)),
+      `侧边栏有「${w}」`
+    )
+  }
+  assert(
+    !sidebarStatuses.some((s) => s.includes('想读') || s.includes('在读') || s.includes('弃读')),
+    `侧边栏没有旧的阅读类用词：${sidebarStatuses.join(' / ')}`
+  )
+
+  // 详情页区块标题叫「状态」和「进度」，不是「阅读状态」
+  const detailSections = await js<string[]>(`
+    [...document.querySelectorAll('.detail-scroll > .section > .section-title')].map(e => e.textContent.trim())
+  `)
+  assert(
+    !detailSections.some((t) => t.includes('阅读状态')),
+    `详情页没有「阅读状态」：${detailSections.join(' / ')}`
+  )
+
+  // ---- 卡片按钮吸底对齐 ----
+  console.log('\n### 卡片按钮对齐 ###')
+  // 造几张标题长度不同的卡片，按钮底部应该齐平
+  await js(`
+    (() => {
+      const api = window.api;
+      return api.books.list().then(async (data) => {
+        const mk = async (title) => {
+          await api.books.addPaper(title, '作者');
+        };
+        await mk('短标题');
+        await mk('这是一个非常非常长的标题用来测试按钮是否会对齐一二三四五六七八九十');
+        await mk('中等长度的标题');
+      });
+    })()
+  `)
+  await wait(1200)
+  await js(`
+    (() => {
+      document.querySelector('.detail-header button')?.click();
+      return true;
+    })()
+  `)
+  await wait(500)
+
+  const cardAlign = await js<{
+    tops: number[]
+    bottoms: number[]
+    aligned: boolean
+  }>(`
+    (() => {
+      const cards = [...document.querySelectorAll('.book-card')];
+      const tops = [], bottoms = [];
+      for (const c of cards) {
+        const a = c.querySelector('.card-actions');
+        if (!a) continue;
+        const r = a.getBoundingClientRect();
+        tops.push(Math.round(r.top));
+        bottoms.push(Math.round(r.bottom));
+      }
+      // 只看同一行（顶部接近）的卡片
+      const rows = new Map();
+      tops.forEach((t, i) => {
+        const key = Math.round(t / 50);
+        if (!rows.has(key)) rows.set(key, []);
+        rows.get(key).push(bottoms[i]);
+      });
+      let aligned = true;
+      for (const bs of rows.values()) {
+        if (bs.length < 2) continue;
+        if (Math.max(...bs) - Math.min(...bs) > 4) aligned = false;
+      }
+      return { tops, bottoms, aligned };
+    })()
+  `)
+  console.log('  卡片按钮底部:', cardAlign.bottoms.join(', '))
+  assert(cardAlign.aligned, `同一行卡片的按钮底部对齐（${cardAlign.bottoms.join(', ')}）`)
+
+  // 纸质书卡片不显示按钮行
+  const paperCardActions = await js<number>(`
+    (() => {
+      const c = [...document.querySelectorAll('.book-card')].find(x => x.textContent.includes('我的纸质书'));
+      if (!c) return -1;
+      const a = c.querySelector('.card-actions');
+      return a ? a.innerText.trim().length : 0;
+    })()
+  `)
+  assert(paperCardActions === 0, `纸质书卡片不显示按钮行（内容长度 ${paperCardActions}）`)
+
+  // ---- 复制网址的成功提示 ----
+  console.log('\n### 复制网址反馈 ###')
+  await js(`
+    (() => {
+      const c = [...document.querySelectorAll('.book-card')].find(x => x.textContent.includes('我的网课'));
+      c?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  const copyBtnText = await js<string>(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-actions button')].find(x => x.textContent.includes('复制'));
+      return b ? b.innerText.trim() : '';
+    })()
+  `)
+  assert(copyBtnText === '复制网址', `复制按钮初始文字：${copyBtnText}`)
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-actions button')].find(x => x.textContent.includes('复制'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(500)
+  const copiedText = await js<string>(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-actions button')].find(x => x.textContent.includes('已复制') || x.textContent.includes('复制'));
+      return b ? b.innerText.trim() : '';
+    })()
+  `)
+  assert(copiedText === '已复制', `复制成功后按钮变成「已复制」：${copiedText}`)
+
+  // ---- 关闭详情时的未保存提醒 ----
+  console.log('\n### 未保存提醒 ###')
+  // 先关掉详情
+  await js(`document.querySelector('.detail-header button')?.click(); true`)
+  await wait(600)
+
+  // 打开一本书，改进度但不保存
+  await js(`
+    (() => {
+      const c = [...document.querySelectorAll('.book-card')].find(x => x.textContent.includes('我的纸质书'));
+      c?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  const noPromptBefore = await js<boolean>(`!!document.querySelector('.unsaved-modal')`)
+  assert(!noPromptBefore, '刚打开时没有未保存提醒')
+
+  // 改页码
+  await js(`
+    (() => {
+      const inputs = document.querySelectorAll('.page-row input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inputs[1], '120');
+      inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(500)
+
+  // 关详情，应该弹未保存提醒
+  await js(`document.querySelector('.detail-header button')?.click(); true`)
+  await wait(600)
+  const hasPrompt = await js<boolean>(`!!document.querySelector('.unsaved-modal')`)
+  assert(hasPrompt, '有未保存的进度时，关闭详情弹出了提醒')
+  const promptText = await js<string>(`document.querySelector('.unsaved-modal')?.innerText ?? ''`)
+  assert(promptText.includes('进度修改'), `提醒里列出了未保存的东西：${promptText.replace(/\n/g, ' | ')}`)
+  assert(promptText.includes('保存并关闭'), '提醒里有「保存并关闭」按钮')
+
+  // 选「保存并关闭」
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.unsaved-modal button')].find(x => x.textContent.includes('保存并关闭'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(1200)
+  const closedAfterSave = await js<boolean>(`!document.querySelector('.detail-panel')`)
+  assert(closedAfterSave, '选「保存并关闭」后详情关闭了')
+  const savedProgress = store.get().books.find((b) => b.meta.title === '我的纸质书')
+  assert(savedProgress?.meta.totalPages === 120, `进度已保存（总页数 ${savedProgress?.meta.totalPages}）`)
+
+  // ---- 笔记草稿也要提醒 ----
+  await js(`
+    (() => {
+      const c = [...document.querySelectorAll('.book-card')].find(x => x.textContent.includes('我的纸质书'));
+      c?.click();
+      return true;
+    })()
+  `)
+  await wait(800)
+  await js(`
+    (() => {
+      const ta = document.querySelector('.note-add textarea');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(ta, '这是一条还没提交的笔记');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()
+  `)
+  await wait(500)
+  await js(`document.querySelector('.detail-header button')?.click(); true`)
+  await wait(600)
+  const notePrompt = await js<string>(`document.querySelector('.unsaved-modal')?.innerText ?? ''`)
+  assert(notePrompt.includes('笔记草稿'), `草稿也会触发提醒：${notePrompt.replace(/\n/g, ' | ')}`)
+
+  // 选「放弃改动」
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.unsaved-modal button')].find(x => x.textContent.includes('放弃改动'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(700)
+  const closedAfterDiscard = await js<boolean>(`!document.querySelector('.detail-panel')`)
+  assert(closedAfterDiscard, '选「放弃改动」后详情关闭了')
+  const noteCount = store.get().books.find((b) => b.meta.title === '我的纸质书')?.notes.length ?? 0
+  assert(noteCount === 0, `放弃后笔记没被提交（${noteCount} 条）`)
 
   // 截图存档
   const shot = await win.webContents.capturePage()

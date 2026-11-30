@@ -171,7 +171,7 @@ export function AddDialog({
     try {
       if (kind === 'paper') {
         if (!paperTitle.trim()) {
-          onError('书名不能为空')
+          onError('标题不能为空')
           return
         }
         await onAddPaper(paperTitle.trim(), paperAuthor.trim())
@@ -284,7 +284,7 @@ export function AddDialog({
           {kind === 'paper' && (
             <>
               <div className="field">
-                <label className="field-label">书名</label>
+                <label className="field-label">标题</label>
                 <input
                   className="input"
                   value={paperTitle}

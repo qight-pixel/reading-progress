@@ -8,3 +8,4 @@ dist/
 scripts/.tmp-*
 scripts/.tmp-*
 build/icon.icns
+permission.json

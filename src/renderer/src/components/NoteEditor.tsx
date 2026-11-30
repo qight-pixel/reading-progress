@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Book, Note } from '../../../shared/types'
 import { moveItem } from '../../../shared/tags'
 import { ImageLightbox } from './ImageLightbox'
+import { useUnsaved } from './unsaved'
 import {
   defaultPositionFor,
   formatNoteTime,
@@ -47,7 +48,7 @@ function NoteLocationFields({
       </div>
       {hasChapters && (
         <div className="note-loc-row">
-          <label className="note-loc-label" title="从这本书的目录里选择一个章节">
+          <label className="note-loc-label" title="从这个条目的目录里选择一个章节">
             目录章节
           </label>
           <select
@@ -72,7 +73,7 @@ function NoteLocationFields({
           ? '两个填一个就行；「自填位置」优先，用于目录缺失或不准确的情况'
           : isWeb
             ? '写下这条笔记对应的小节或时间点，方便以后找'
-            : '这本书没有识别到目录，请手动填写位置'}
+            : '这个条目没有识别到目录，请手动填写位置'}
       </div>
     </div>
   )
@@ -161,6 +162,7 @@ export function NoteItem({
   const [text, setText] = useState(note.text)
   const [loc, setLoc] = useState<NoteLocDraft>(fromNote(note))
   const [images, setImages] = useState<string[]>(note.images ?? [])
+  const { register } = useUnsaved()
 
   const chapters = book.meta.chapters
 
@@ -184,6 +186,20 @@ export function NoteItem({
       onError(err instanceof Error ? err.message : '修改笔记失败')
     }
   }
+
+  // 正在编辑且内容改过，登记到「未保存」列表里
+  const edited = text.trim() !== note.text.trim()
+  const saveRef = useRef(save)
+  saveRef.current = save
+  useEffect(() => {
+    if (!editing || !edited) return
+    return register({
+      label: '笔记修改',
+      save: async () => {
+        await saveRef.current()
+      }
+    })
+  }, [editing, edited, register])
 
   const remove = async () => {
     try {
@@ -415,6 +431,7 @@ export function NoteComposer({
   // 记住上一次的位置，切换书时重置
   const [lastBookId, setLastBookId] = useState(book.id)
   const [images, setImages] = useState<string[]>([])
+  const { register } = useUnsaved()
 
   if (lastBookId !== book.id) {
     setLastBookId(book.id)
@@ -447,6 +464,20 @@ export function NoteComposer({
       onError(err instanceof Error ? err.message : '添加笔记失败')
     }
   }
+
+  // 写了内容但没提交时，登记到「未保存」列表里
+  const hasDraft = draft.trim().length > 0 || images.length > 0
+  const addRef = useRef(add)
+  useEffect(() => {
+    if (!hasDraft) return
+    return register({
+      label: '笔记草稿',
+      save: async () => {
+        await addRef.current()
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasDraft, register])
 
   /** 拖拽图片文件到输入区 */
   const onDropFiles = async (e: React.DragEvent) => {

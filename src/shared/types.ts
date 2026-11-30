@@ -16,7 +16,7 @@ export const KIND_LABELS: Record<BookKind, string> = {
   web: '网址'
 }
 
-/** 阅读状态标签 */
+/** 状态标签 */
 export type ReadingStatus = 'want' | 'reading' | 'paused' | 'finished' | 'dropped'
 
 export const READING_STATUSES: ReadingStatus[] = [
@@ -28,11 +28,11 @@ export const READING_STATUSES: ReadingStatus[] = [
 ]
 
 export const STATUS_LABELS: Record<ReadingStatus, string> = {
-  want: '想读',
-  reading: '在读',
-  paused: '搁置',
-  finished: '已读',
-  dropped: '弃读'
+  want: '待开始',
+  reading: '进行中',
+  paused: '搁置中',
+  finished: '已完成',
+  dropped: '需回顾'
 }
 
 export const STATUS_COLORS: Record<ReadingStatus, string> = {

@@ -10,6 +10,8 @@ import { AddDialog } from './components/AddDialog'
 import { TagManager } from './components/TagManager'
 import { TagList } from './components/TagList'
 import { NotesSummary } from './components/NotesSummary'
+import { UnsavedDialog } from './components/UnsavedDialog'
+import { useUnsaved } from './components/unsaved'
 
 type SortKey = 'recent' | 'added' | 'title' | 'progress'
 
@@ -35,6 +37,9 @@ export default function App() {
   const [notesBookId, setNotesBookId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  // 关详情面板时，如果有未保存的内容，先弹确认框
+  const [pendingClose, setPendingClose] = useState(false)
+  const unsaved = useUnsaved()
 
   const refresh = useCallback(async () => {
     const next = await window.api.books.list()
@@ -158,7 +163,7 @@ export default function App() {
       await window.api.books.remove(id)
       if (selectedId === id) setSelectedId(null)
       await refresh()
-      showToast('已从书架移除')
+      showToast('已从内容库移除')
     },
     [refresh, selectedId, showToast]
   )
@@ -172,6 +177,18 @@ export default function App() {
     },
     []
   )
+
+  /**
+   * 关闭详情面板。
+   * 如果有未保存的内容，先问用户 —— 用户可以直接在弹窗里选保存。
+   */
+  const requestCloseDetail = useCallback(() => {
+    if (unsaved.hasAny()) {
+      setPendingClose(true)
+      return
+    }
+    setSelectedId(null)
+  }, [unsaved])
 
   const handleTagCreate = useCallback(
     async (name: string, color?: string) => {
@@ -266,11 +283,11 @@ export default function App() {
       <header className="titlebar">
         <div className="titlebar-drag" />
         <div className="titlebar-content">
-          <h1 className="app-title">阅读进度记录</h1>
+          <h1 className="app-title">学习/阅读进度追踪</h1>
           <div className="toolbar">
             <input
               className="search-input"
-              placeholder="搜索书名或作者…"
+              placeholder="搜索标题或作者…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -279,10 +296,10 @@ export default function App() {
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as SortKey)}
             >
-              <option value="recent">最近阅读</option>
+              <option value="recent">最近活动</option>
               <option value="added">添加时间</option>
-              <option value="title">书名</option>
-              <option value="progress">阅读进度</option>
+              <option value="title">标题</option>
+              <option value="progress">当前进度</option>
             </select>
             <button
               className="btn btn-primary"
@@ -348,11 +365,11 @@ export default function App() {
             <div className="empty">
               <div className="empty-icon">📚</div>
               <p className="empty-title">
-                {data.books.length === 0 ? '书架还是空的' : '没有符合条件的书'}
+                {data.books.length === 0 ? '内容库还是空的' : '没有符合条件的内容'}
               </p>
               <p className="empty-sub">
                 {data.books.length === 0
-                  ? '点击右上角「添加书籍」，选择你的 PDF 或 EPUB 文件'
+                  ? '点击右上角「添加项目」，可以添加电子书、纸质书或网址'
                   : '试试调整筛选条件或清空搜索'}
               </p>
             </div>
@@ -364,7 +381,14 @@ export default function App() {
                   book={book}
                   tags={sortedTags}
                   selected={book.id === selectedId}
-                  onSelect={() => setSelectedId(book.id)}
+                  onSelect={() => {
+                    // 换书等于退出当前详情，未保存的内容也要问一下
+                    if (unsaved.hasAny()) {
+                      setPendingClose(true)
+                      return
+                    }
+                    setSelectedId(book.id)
+                  }}
                   onRemove={() => handleRemove(book.id)}
                   onOpenUrl={() => void handleOpenUrl(book.id)}
                   onOpen={async (reader) => {
@@ -384,9 +408,12 @@ export default function App() {
 
         {selected && (
           <BookDetail
+            // 换书时整个面板重新挂载，
+            // 否则上一本的表单状态会漏到下一本
+            key={selected.id}
             book={selected}
             tags={data.tags}
-            onClose={() => setSelectedId(null)}
+            onClose={requestCloseDetail}
             onUpdate={handleUpdate}
             onRemove={() => handleRemove(selected.id)}
             onCreateTag={handleTagCreate}
@@ -444,6 +471,24 @@ export default function App() {
             await refresh()
           }}
           onRemove={handleTagRemove}
+        />
+      )}
+
+      {pendingClose && (
+        <UnsavedDialog
+          onCancel={() => setPendingClose(false)}
+          onDiscard={() => {
+            unsaved.discardAll()
+            setPendingClose(false)
+            setSelectedId(null)
+          }}
+          onSave={async () => {
+            await unsaved.saveAll()
+            unsaved.discardAll()
+            setPendingClose(false)
+            setSelectedId(null)
+          }}
+          onError={showToast}
         />
       )}
 
