@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppData, Book, ReadingStatus } from '../../shared/types'
 import { READING_STATUSES, STATUS_COLORS, STATUS_LABELS } from '../../shared/types'
 import { resolvePercent } from '../../shared/progress'
 import { orderedTags } from '../../shared/tags'
+import { friendlyError } from './ipc-error'
 import { BookCard } from './components/BookCard'
 import { BookDetail } from './components/BookDetail'
 import { AddDialog } from './components/AddDialog'
@@ -28,6 +29,8 @@ export default function App() {
   const [showTagManager, setShowTagManager] = useState(false)
   // 添加条目的弹窗
   const [showAddDialog, setShowAddDialog] = useState(false)
+  // 「+ 添加项目」按钮，弹窗要挂在它下面
+  const addBtnRef = useRef<HTMLButtonElement>(null)
   // 全屏笔记汇总页打开时显示哪本书
   const [notesBookId, setNotesBookId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -48,6 +51,29 @@ export default function App() {
     window.setTimeout(() => setToast(null), 2600)
   }, [])
 
+  /**
+   * 启动时检查主进程版本。
+   * 渲染层是打包进 app 的，正常情况下两边永远一致；
+   * 万一不一致（比如开发时只刷新了页面），提示用户重启，
+   * 而不是等到点按钮才报一句看不懂的 "No handler registered"。
+   */
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const v = await window.api.app.version()
+        if (!cancelled && !v) {
+          showToast('应用版本异常，请完全退出后重新打开')
+        }
+      } catch {
+        // 老版本没有这个接口，忽略
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [showToast])
+
   const handleAdd = useCallback(async () => {
     setShowAddDialog(true)
   }, [])
@@ -64,7 +90,7 @@ export default function App() {
         setShowAddDialog(false)
         showToast(`已添加《${book.meta.title}》`)
       } catch (err) {
-        showToast(err instanceof Error ? err.message : '添加失败')
+        showToast(friendlyError(err))
         throw err
       } finally {
         setBusy(false)
@@ -76,11 +102,16 @@ export default function App() {
   /** 添加纸质书 */
   const handleAddPaper = useCallback(
     async (title: string, author: string) => {
-      const book = await window.api.books.addPaper(title, author)
-      await refresh()
-      setSelectedId(book.id)
-      setShowAddDialog(false)
-      showToast(`已添加《${book.meta.title}》`)
+      try {
+        const book = await window.api.books.addPaper(title, author)
+        await refresh()
+        setSelectedId(book.id)
+        setShowAddDialog(false)
+        showToast(`已添加《${book.meta.title}》`)
+      } catch (err) {
+        showToast(friendlyError(err))
+        throw err
+      }
     },
     [refresh, showToast]
   )
@@ -88,19 +119,24 @@ export default function App() {
   /** 添加网课 */
   const handleAddWeb = useCallback(
     async (url: string, title: string, coverUrl?: string) => {
-      const book = await window.api.books.addWeb(url, title)
-      // 封面是可选的，失败不影响添加
-      if (coverUrl) {
-        try {
-          await window.api.books.setWebCover(book.id, coverUrl)
-        } catch {
-          // 封面下载失败就算了
+      try {
+        const book = await window.api.books.addWeb(url, title)
+        // 封面是可选的，失败不影响添加
+        if (coverUrl) {
+          try {
+            await window.api.books.setWebCover(book.id, coverUrl)
+          } catch {
+            // 封面下载失败就算了
+          }
         }
+        await refresh()
+        setSelectedId(book.id)
+        setShowAddDialog(false)
+        showToast(`已添加《${book.meta.title}》`)
+      } catch (err) {
+        showToast(friendlyError(err))
+        throw err
       }
-      await refresh()
-      setSelectedId(book.id)
-      setShowAddDialog(false)
-      showToast(`已添加《${book.meta.title}》`)
     },
     [refresh, showToast]
   )
@@ -248,11 +284,13 @@ export default function App() {
               <option value="title">书名</option>
               <option value="progress">阅读进度</option>
             </select>
-            <button className="btn" onClick={() => setShowTagManager(true)}>
-              标签管理
-            </button>
-            <button className="btn btn-primary" onClick={handleAdd} disabled={busy}>
-              {busy ? '解析中…' : '+ 添加书籍'}
+            <button
+              className="btn btn-primary"
+              ref={addBtnRef}
+              onClick={handleAdd}
+              disabled={busy}
+            >
+              {busy ? '解析中…' : '+ 添加项目'}
             </button>
           </div>
         </div>
@@ -386,6 +424,7 @@ export default function App() {
 
       {showAddDialog && (
         <AddDialog
+          anchorRef={addBtnRef}
           onClose={() => setShowAddDialog(false)}
           onAddFile={handleAddFile}
           onAddPaper={handleAddPaper}

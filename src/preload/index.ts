@@ -43,7 +43,8 @@ const api: ReadingApi = {
     withReader: (id, reader) => ipcRenderer.invoke('open:withReader', id, reader)
   },
   app: {
-    exportData: () => ipcRenderer.invoke('app:exportData')
+    exportData: () => ipcRenderer.invoke('app:exportData'),
+    version: () => ipcRenderer.invoke('app:version')
   }
 }
 

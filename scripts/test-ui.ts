@@ -335,7 +335,7 @@ app.whenReady().then(async () => {
 
   // ---- 6. 标签管理弹窗里的删除 ----
   const tagsBeforeModal = store.get().tags.length
-  await js(`document.querySelectorAll('.toolbar button')[0].click(); true`) // 「标签管理」
+  await js(`document.querySelector('.filter-title-add').click(); true`) // 侧边栏的「管理」
   await wait(500)
   const hasModal = await js<boolean>(`!!document.querySelector('.modal')`)
   assert(hasModal, '标签管理弹窗已打开')
@@ -1035,7 +1035,7 @@ app.whenReady().then(async () => {
   await wait(700)
 
   const webTitle = await js<string>(`document.querySelector('.detail-header-title')?.innerText ?? ''`)
-  assert(webTitle.includes('网课'), `详情标题标了类型：${webTitle}`)
+  assert(webTitle.includes('网址'), `详情标题标了类型：${webTitle}`)
   const webHasOpenUrl = await js<boolean>(`
     [...document.querySelectorAll('.detail-actions button')].some(b => b.textContent.includes('打开网页'))
   `)
@@ -1137,14 +1137,62 @@ app.whenReady().then(async () => {
 
   // ---- 13. 添加弹窗有三个类型 ----
   console.log('\n### 添加弹窗 ###')
+  // 顶部只有一个「+ 添加项目」按钮，没有「标签管理」了
+  const toolbarButtons = await js<string[]>(`
+    [...document.querySelectorAll('.toolbar button')].map(b => b.innerText)
+  `)
+  assert(
+    !toolbarButtons.some((t) => t.includes('标签管理')),
+    `顶部没有「标签管理」了：${toolbarButtons.join(' / ')}`
+  )
+  assert(
+    toolbarButtons.some((t) => t.includes('添加项目')),
+    `顶部有「+ 添加项目」：${toolbarButtons.join(' / ')}`
+  )
+  // 侧边栏标签栏那里有管理入口
+  const hasManageEntry = await js<boolean>(`!!document.querySelector('.filter-title-add')`)
+  assert(hasManageEntry, '侧边栏标签栏有「管理」入口')
+
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加书籍'));
+      const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加项目'));
       b?.click();
       return true;
     })()
   `)
   await wait(600)
+
+  // 弹层要挂在按钮下面，不是居中的模态框
+  const popPos = await js<{
+    button: { x: number; y: number; bottom: number; right: number }
+    pop: { x: number; y: number; width: number }
+    below: boolean
+    rightAligned: boolean
+    centered: boolean
+  }>(`
+    (() => {
+      const btn = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加项目'));
+      const pop = document.querySelector('.add-popover');
+      if (!btn || !pop) return null;
+      const b = btn.getBoundingClientRect();
+      const p = pop.getBoundingClientRect();
+      return {
+        button: { x: b.x, y: b.y, bottom: b.bottom, right: b.right },
+        pop: { x: p.x, y: p.y, width: p.width },
+        below: p.top >= b.bottom - 2,
+        rightAligned: Math.abs((b.right - p.right)) < 12,
+        centered: Math.abs(p.left + p.width / 2 - window.innerWidth / 2) < 40
+      };
+    })()
+  `)
+  assert(!!popPos, '弹层存在')
+  assert(popPos!.below, `弹层在按钮下方（按钮底 ${Math.round(popPos!.button.bottom)}，弹层顶 ${Math.round(popPos!.pop.y)}）`)
+  assert(popPos!.rightAligned, '弹层右边缘和按钮对齐')
+  assert(!popPos!.centered, '弹层不是居中的模态框')
+  // 不是遮住整个屏幕的那种模态框
+  const hasModalOverlay = await js<boolean>(`!!document.querySelector('.modal-overlay')`)
+  assert(!hasModalOverlay, '没有居中的全屏遮罩')
+
   const addTabs = await js<string[]>(`
     [...document.querySelectorAll('.add-tab')].map(b => b.innerText)
   `)
@@ -1152,9 +1200,42 @@ app.whenReady().then(async () => {
   assert(
     addTabs.some((t) => t.includes('电子书')) &&
       addTabs.some((t) => t.includes('纸质书')) &&
-      addTabs.some((t) => t.includes('网课')),
-    `三个类型都在：${addTabs.join(' / ')}`
+      addTabs.some((t) => t.includes('网址')),
+    `三个类型都在（网课已改名为网址）：${addTabs.join(' / ')}`
   )
+  // 没选类型时不显示表单
+  const bodyEmpty = await js<number>(`document.querySelectorAll('.add-popover-body input').length`)
+  assert(bodyEmpty === 0, `没选类型时不显示表单（${bodyEmpty} 个输入框）`)
+
+  // 电子书页签：有拖拽上传区，并写清了约束
+  await js(`
+    (() => {
+      const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('电子书'));
+      b?.click();
+      return true;
+    })()
+  `)
+  await wait(300)
+  const dropZone = await js<boolean>(`!!document.querySelector('.drop-zone')`)
+  assert(dropZone, '电子书页签有拖拽上传区')
+  const dropRules = await js<string>(`document.querySelector('.drop-zone-rules')?.innerText ?? ''`)
+  assert(dropRules.includes('PDF') && dropRules.includes('EPUB'), `拖拽区写明了支持格式：${dropRules}`)
+  assert(dropRules.includes('MB'), `拖拽区写明了大小上限：${dropRules}`)
+
+  // 拖拽时高亮
+  await js(`
+    (() => {
+      const dz = document.querySelector('.drop-zone');
+      const dt = new DataTransfer();
+      dz.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      return true;
+    })()
+  `)
+  await wait(200)
+  const draggingHighlight = await js<boolean>(
+    `document.querySelector('.drop-zone')?.classList.contains('dragging') ?? false`
+  )
+  assert(draggingHighlight, '拖拽时上传区高亮')
 
   // 切到纸质书页签
   await js(`
@@ -1165,31 +1246,31 @@ app.whenReady().then(async () => {
     })()
   `)
   await wait(300)
-  const paperInputs = await js<number>(`document.querySelectorAll('.add-modal .modal-body input').length`)
+  const paperInputs = await js<number>(`document.querySelectorAll('.add-popover-body input').length`)
   assert(paperInputs >= 2, `纸质书页签有书名和作者输入框（${paperInputs} 个输入框）`)
 
-  // 切到网课页签
+  // 切到网址页签
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('网课'));
+      const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('网址'));
       b?.click();
       return true;
     })()
   `)
   await wait(300)
   const hasFetch = await js<boolean>(`
-    [...document.querySelectorAll('.add-modal button')].some(b => b.textContent.includes('抓标题'))
+    [...document.querySelectorAll('.add-popover button')].some(b => b.textContent.includes('抓标题'))
   `)
-  assert(hasFetch, '网课页签有「抓标题」按钮')
+  assert(hasFetch, '网址页签有「抓标题」按钮')
   const urlPlaceholder = await js<string>(`
-    document.querySelector('.add-modal .modal-body input')?.placeholder ?? ''
+    document.querySelector('.add-popover-body input')?.placeholder ?? ''
   `)
-  assert(urlPlaceholder.includes('http'), `网课第一个输入框是网址：${urlPlaceholder}`)
+  assert(urlPlaceholder.includes('http'), `网址页签第一个输入框是网址：${urlPlaceholder}`)
 
   // 填网址和标题，添加
   await js(`
     (() => {
-      const inputs = document.querySelectorAll('.add-modal .modal-body input');
+      const inputs = document.querySelectorAll('.add-popover-body input');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
       setter.call(inputs[0], 'https://example.org/my-course');
       inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
@@ -1201,7 +1282,7 @@ app.whenReady().then(async () => {
   await wait(300)
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('.add-modal .modal-footer button')].find(x => x.textContent.includes('添加'));
+      const b = [...document.querySelectorAll('.add-popover-foot button')].find(x => x.textContent.includes('添加'));
       b?.click();
       return true;
     })()
@@ -1215,7 +1296,7 @@ app.whenReady().then(async () => {
   // 纸质书添加
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加书籍'));
+      const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('添加项目'));
       b?.click();
       return true;
     })()
@@ -1231,7 +1312,7 @@ app.whenReady().then(async () => {
   await wait(300)
   await js(`
     (() => {
-      const inputs = document.querySelectorAll('.add-modal .modal-body input');
+      const inputs = document.querySelectorAll('.add-popover-body input');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
       setter.call(inputs[0], '我的纸质书');
       inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
@@ -1243,7 +1324,7 @@ app.whenReady().then(async () => {
   await wait(300)
   await js(`
     (() => {
-      const b = [...document.querySelectorAll('.add-modal .modal-footer button')].find(x => x.textContent.includes('添加'));
+      const b = [...document.querySelectorAll('.add-popover-foot button')].find(x => x.textContent.includes('添加'));
       b?.click();
       return true;
     })()

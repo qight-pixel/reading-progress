@@ -8,13 +8,12 @@ export type BookFormat = 'pdf' | 'epub'
  * - web：网课 / 网站视频，记「已看 / 总量」
  */
 export type BookKind = 'ebook' | 'paper' | 'web'
-
 export const BOOK_KINDS: BookKind[] = ['ebook', 'paper', 'web']
 
 export const KIND_LABELS: Record<BookKind, string> = {
   ebook: '电子书',
   paper: '纸质书',
-  web: '网课'
+  web: '网址'
 }
 
 /** 阅读状态标签 */

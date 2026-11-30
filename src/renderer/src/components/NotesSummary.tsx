@@ -113,7 +113,7 @@ export function NotesSummary({
           />
 
           <NotesBookGroup
-            title="网课"
+            title="网址"
             books={webGroup}
             currentId={book.id}
             onSwitchBook={onSwitchBook}

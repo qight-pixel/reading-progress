@@ -505,8 +505,7 @@ export function registerIpc(): void {
   })
 
   // ---- 导出数据 ----
-  ipcMain.handle('app:exportData', async () => {
-    const result = await dialog.showSaveDialog({
+  ipcMain.handle('app:exportData', async () => {    const result = await dialog.showSaveDialog({
       title: '导出书架数据',
       defaultPath: join(app.getPath('desktop'), `阅读进度-${new Date().toISOString().slice(0, 10)}.json`),
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -515,6 +514,14 @@ export function registerIpc(): void {
     await writeFile(result.filePath, JSON.stringify(store.get(), null, 2), 'utf-8')
     return result.filePath
   })
+
+  /**
+   * 主进程版本号。
+   * 渲染层启动时读一下，如果对不上就提示「重启应用」——
+   * 避免改了代码但忘了重启，调用新接口时只报一句
+   * "No handler registered" 那种看不懂的错。
+   */
+  ipcMain.handle('app:version', () => app.getVersion())
 }
 
 /**

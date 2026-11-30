@@ -1678,7 +1678,58 @@ select {
   font-size: 14px;
 }
 
-/* ---------- 添加条目弹窗 ---------- */
+/* ---------- 添加条目弹窗（挂在「+ 添加项目」按钮下方） ---------- */
+.popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+.add-popover {
+  position: fixed;
+  z-index: 95;
+  width: 460px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.add-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.add-popover-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.add-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  overflow-y: auto;
+}
+
+.add-popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* 旧的居中弹窗样式留着给别的弹窗用 */
 .add-modal {
   width: 520px;
 }
@@ -1738,6 +1789,48 @@ select {
 
 .url-row .input {
   flex: 1;
+}
+
+/* ---------- 拖拽上传区 ---------- */
+.drop-zone {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.drop-zone.dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+
+.drop-zone-icon {
+  font-size: 26px;
+  line-height: 1;
+  flex: none;
+}
+
+.drop-zone-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.drop-zone-text strong {
+  color: var(--text);
+}
+
+.drop-zone-rules {
+  flex: none;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  text-align: right;
 }
 
 .web-cover-preview {

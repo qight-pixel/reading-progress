@@ -86,6 +86,8 @@ export interface ReadingApi {
   }
   app: {
     exportData(): Promise<string | null>
+    /** 主进程版本号。渲染层用来发现「跑的是旧版本」 */
+    version(): Promise<string>
   }
 }
 

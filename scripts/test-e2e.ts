@@ -385,11 +385,11 @@ async function main(): Promise<void> {
   )
 
   // 老数据迁移：kind 补成 ebook
-  const { migrateProgress } = await import('../src/shared/progress')
+  const { migrateProgress: migrateProgress2 } = await import('../src/shared/progress')
   const legacyBook = { kind: undefined, progress: { percent: 33, chapterIndex: 2, page: 10 } }
   const kind = (legacyBook.kind ?? 'ebook') as string
   assert(kind === 'ebook', `老数据 kind 补成 ${kind}`)
-  assert(migrateProgress(legacyBook.progress, 200).percent === 33, '老数据的百分比保留')
+  assert(migrateProgress2(legacyBook.progress, 200).percent === 33, '老数据的百分比保留')
 
   console.log(process.exitCode ? '\n❌ 有断言失败\n' : '\n✅ 全部通过\n')
 }
