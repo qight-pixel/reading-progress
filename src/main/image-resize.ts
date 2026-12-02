@@ -5,6 +5,7 @@
  * EPUB 的封面动辄 1400x2100、2MB+，原样存着既占空间，
  * 发给渲染层时也会让 <img> 卡一下。
  */
+import { loadCanvas } from './canvas-native'
 
 /**
  * 封面缩放后的最大边长。
@@ -23,7 +24,7 @@ export async function downscaleCover(
   maxEdge = MAX_COVER_EDGE
 ): Promise<string> {
   try {
-    const { createCanvas, loadImage } = await import('@napi-rs/canvas')
+    const { createCanvas, loadImage } = await loadCanvas()
 
     // data URL -> buffer
     const m = /^data:image\/[a-zA-Z0-9.+-]+;base64,(.*)$/s.exec(dataUrl)

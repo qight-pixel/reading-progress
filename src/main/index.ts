@@ -3,6 +3,7 @@ import { join } from 'path'
 import { registerIpc } from './ipc'
 import { NORMAL_WIDTH } from './window'
 import { scheduleCoverRepair } from './cover-repair'
+import { prepareCanvasNative } from './canvas-native'
 import { logLine } from './logger'
 
 let mainWindow: BrowserWindow | null = null
@@ -60,6 +61,12 @@ app.whenReady().then(() => {
   logLine(`平台：${process.platform} ${process.arch}`)
   logLine(`版本：${app.getVersion()}`)
   logLine(`数据目录：${app.getPath('userData')}`)
+
+  // 尽早把 @napi-rs/canvas 的原生模块路径定下来。
+  // 打包后原生模块在 app.asar.unpacked 里，
+  // 让 @napi-rs 自己去找经常找不着（"Cannot find native binding"），
+  // PDF 封面就渲染不出来。详见 canvas-native.ts。
+  prepareCanvasNative()
 
   registerIpc()
   createWindow()
