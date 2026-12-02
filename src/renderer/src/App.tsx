@@ -450,19 +450,6 @@ export default function App() {
             }}>
               导出数据
             </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              title="打包后没有控制台，出问题时看这里"
-              onClick={async () => {
-                try {
-                  await window.api.log.openFolder()
-                } catch (err) {
-                  showToast(friendlyError(err))
-                }
-              }}
-            >
-              日志
-            </button>
           </div>
         </aside>
 

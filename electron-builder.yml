@@ -31,14 +31,26 @@ extraResources:
   - from: node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
     to: pdfjs/pdf.worker.mjs
   # @napi-rs/canvas 的原生二进制。
+  #
   # 它按平台拆成了独立的 optional dependency，
   # electron-builder 只会带上「构建机当前平台」的那一份，
-  # 所以跨平台打包时要把目标平台的那份塞进 asar 里的 node_modules
-  # （require 是按包名找的，路径必须对得上）。
+  # 所以跨平台打包时要把目标平台的那份塞进去。
+  #
+  # 放到 resources/node_modules/@napi-rs/canvas-<平台>/ 下，
+  # 代码里用绝对路径直接 require 这个 .node 文件
+  # （靠包名让 @napi-rs 自己找经常找不着，
+  #  会抛 "Cannot find native binding"，PDF 封面就渲染不出来）。
   - from: node_modules/@napi-rs/canvas-win32-x64-msvc
     to: node_modules/@napi-rs/canvas-win32-x64-msvc
   - from: node_modules/@napi-rs/canvas-win32-arm64-msvc
     to: node_modules/@napi-rs/canvas-win32-arm64-msvc
+  - from: node_modules/@napi-rs/canvas-darwin-arm64
+    to: node_modules/@napi-rs/canvas-darwin-arm64
+# .node 原生模块必须放在 asar 外面才能被加载。
+# （放在 asar 里 Node 没法 dlopen。）
+asarUnpack:
+  - "**/*.node"
+  - "**/icudtl.dat"
 mac:
   category: public.app-category.books
   icon: build/icon.png

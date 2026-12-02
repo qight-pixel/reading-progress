@@ -6,6 +6,7 @@ import { pathToFileURL } from 'url'
 import { app } from 'electron'
 import { logLine } from '../logger'
 import { looksLikeImage } from '../image-detect'
+import { loadCanvas } from '../canvas-native'
 
 /**
  * PDF 封面渲染（跨平台，不依赖 Swift）。
@@ -254,7 +255,7 @@ class NapiCanvasFactory {
  */
 async function polyfillCanvasGlobals(): Promise<any> {
   try {
-    const canvas = await import('@napi-rs/canvas')
+    const canvas = await loadCanvas()
     const g = globalThis as any
     if (!g.DOMMatrix && canvas.DOMMatrix) g.DOMMatrix = canvas.DOMMatrix
     if (!g.ImageData && canvas.ImageData) g.ImageData = canvas.ImageData
@@ -388,7 +389,7 @@ export async function isBlankCanvas(png: Buffer): Promise<boolean> {
   }
 
   try {
-    const { createCanvas, loadImage } = await import('@napi-rs/canvas')
+    const { createCanvas, loadImage } = await loadCanvas()
     const img = await loadImage(png)
     const canvas = createCanvas(img.width, img.height)
     const ctx = canvas.getContext('2d')
@@ -417,7 +418,7 @@ export async function isBlankCanvas(png: Buffer): Promise<boolean> {
 /** 是否有可用的 canvas 实现（没有的话渲染必然失败） */
 export async function hasCanvas(): Promise<boolean> {
   try {
-    await import('@napi-rs/canvas')
+    await loadCanvas()
     return true
   } catch {
     return false
