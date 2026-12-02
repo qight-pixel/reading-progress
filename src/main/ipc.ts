@@ -31,10 +31,22 @@ function requireBook(id: string) {
   return book
 }
 
-/** 渲染层需要封面 data URL；存储层存的是缓存文件路径 */
+/**
+ * 渲染层需要封面 data URL；存储层存的是缓存文件路径。
+ *
+ * 读不到缓存时返回 undefined —— 绝对不能把存储用的相对路径
+ * （covers/xxx.img）塞回去：渲染层会把它当 <img src> 解析成
+ * file:///.../out/renderer/covers/xxx.img，404 之后
+ * 露出 .cover-wrap 的黑底，看起来像"封面坏了"。
+ * 没有封面就显示占位符，比坏图好看。
+ */
 function withCover<T extends { cover?: string }>(book: T): T {
   if (!book.cover) return book
-  return { ...book, cover: readCover(book.cover) ?? book.cover }
+  const dataUrl = readCover(book.cover)
+  if (!dataUrl) {
+    return { ...book, cover: undefined }
+  }
+  return { ...book, cover: dataUrl }
 }
 
 export function registerIpc(): void {
@@ -50,7 +62,7 @@ export function registerIpc(): void {
 
   ipcMain.handle('books:add', async (_e, filePath: string) => {
     const format = formatOf(filePath)
-    if (!format) throw new Error('仅支持 PDF 和 EPUB 文件')
+    if (!format) throw new Error('仅支持 PDF、EPUB 和 TXT 文件')
     // 重复添加检查
     const existing = store.get().books.find((b) => b.filePath === filePath)
     if (existing) throw new Error('这本书已经在书架中了')
@@ -59,7 +71,7 @@ export function registerIpc(): void {
     const book = createBook(filePath, parsed)
     // 封面落盘缓存，避免把大图塞进 JSON
     if (book.cover?.startsWith('data:')) {
-      book.cover = saveCover(filePath, book.cover)
+      book.cover = await saveCover(filePath, book.cover)
     }
     store.mutate((data) => {
       data.books.push(book)
@@ -110,7 +122,7 @@ export function registerIpc(): void {
     if (!book.url) throw new Error('这不是网课条目')
     const dataUrl = await downloadImage(imageUrl)
     if (!dataUrl) throw new Error('封面下载失败')
-    const saved = saveCover(book.url, dataUrl)
+    const saved = await saveCover(book.url, dataUrl)
     store.mutate((d) => {
       const b = d.books.find((x) => x.id === id)
       if (b) {
@@ -482,7 +494,7 @@ export function registerIpc(): void {
       title: '选择电子书文件',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: '电子书', extensions: ['pdf', 'epub'] },
+        { name: '电子书', extensions: ['pdf', 'epub', 'txt'] },
         { name: '所有文件', extensions: ['*'] }
       ]
     })

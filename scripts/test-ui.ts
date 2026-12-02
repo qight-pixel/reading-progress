@@ -113,6 +113,21 @@ app.whenReady().then(async () => {
       updatedAt: now
     })
 
+    // TXT：纯文本，标题取文件名，没有章节也没有封面
+    d.books.push({
+      id: 'ui-test-txt',
+      kind: 'ebook',
+      filePath: '/tmp/fake.txt',
+      format: 'txt',
+      meta: { title: 'TXT测试书', author: '', chapters: [] },
+      progress: { percent: 0, chapterIndex: -1 },
+      status: 'reading',
+      tagIds: [],
+      notes: [],
+      addedAt: now,
+      updatedAt: now
+    })
+
     // 网课：记「已看 / 总量」，单位自己定
     d.books.push({
       id: 'ui-test-web',
@@ -769,6 +784,49 @@ app.whenReady().then(async () => {
   assert(rawData.includes('"images"'), '数据文件里有 images 字段')
   assert(rawData.includes('note-images/'), '图片存的是相对路径（可跨机器搬迁）')
 
+  // ---- 封面完整性 ----
+  // 踩过的坑：读不到缓存时把存储用的相对路径（covers/xxx.img）
+  // 塞回了渲染层，<img> 解析成 file:///.../out/renderer/covers/xxx.img
+  // 直接 404，露出黑色底，看起来像"封面坏了"。
+  console.log('\n### 封面完整性 ###')
+  const coverIssues = await js<string[]>(`
+    (async () => {
+      const api = window.api;
+      const data = await api.books.list();
+      const bad = [];
+      for (const b of data.books) {
+        if (!b.cover) continue;
+        // 渲染层拿到的必须是 data URL，不能是存储路径
+        if (!b.cover.startsWith('data:image/')) {
+          bad.push(b.meta.title + ': 不是 data URL (' + b.cover.slice(0, 30) + ')');
+          continue;
+        }
+        // 校验图片真的能解码
+        const img = new Image();
+        const ok = await new Promise((resolve) => {
+          img.onload = () => resolve(img.naturalWidth > 0);
+          img.onerror = () => resolve(false);
+          img.src = b.cover;
+        });
+        if (!ok) bad.push(b.meta.title + ': 图片解码失败');
+      }
+      return bad;
+    })()
+  `)
+  assert(
+    coverIssues.length === 0,
+    `所有封面都是能显示的 data URL${coverIssues.length ? '：' + coverIssues.join('; ') : ''}`
+  )
+
+  // 渲染出来的封面也不能是坏图
+  const brokenImgs = await js<number>(`
+    (() => {
+      return [...document.querySelectorAll('.book-card .cover img')]
+        .filter(img => img.naturalWidth === 0).length;
+    })()
+  `)
+  assert(brokenImgs === 0, `卡片上没有坏掉的封面图（${brokenImgs} 个）`)
+
   const openSummary = await js<boolean>(`
     (() => {
       const b = [...document.querySelectorAll('.section-title-action')].find(x => x.textContent.includes('汇总查看'));
@@ -1149,7 +1207,7 @@ app.whenReady().then(async () => {
   console.log('\n### 卡片删除书籍 ###')
   await closeDetail() // 关闭详情
   const booksBefore = store.get().books.length
-  assert(booksBefore === 4, `删除前有 ${booksBefore} 本书`)
+  assert(booksBefore === 5, `删除前有 ${booksBefore} 本书`)
   const hasDelete = await js<boolean>(`!!document.querySelector('.card-delete')`)
   assert(hasDelete, '卡片上有删除按钮')
   // 第一次点击：进入确认状态
@@ -1160,7 +1218,7 @@ app.whenReady().then(async () => {
   // 第二次点击：真正删除
   await js(`document.querySelector('.card-delete').click(); true`)
   await wait(900)
-  assert(store.get().books.length === 3, `书籍已删除，剩余 ${store.get().books.length} 本`)
+  assert(store.get().books.length === 4, `书籍已删除，剩余 ${store.get().books.length} 本`)
 
   // ---- 12. 纸质书与网课 ----
   console.log('\n### 纸质书与网课 ###')
@@ -1219,6 +1277,39 @@ app.whenReady().then(async () => {
   assert(!paperHasReader, '纸质书没有「用阅读器打开」按钮')
   const paperHint = await js<string>(`document.querySelector('.detail-actions-hint')?.innerText ?? ''`)
   assert(paperHint.includes('纸质书'), `纸质书有说明：${paperHint}`)
+
+  // ---- TXT 电子书 ----
+  console.log('\n### TXT 电子书 ###')
+  await closeDetail()
+  const openTxt = await js<boolean>(`
+    (() => {
+      const card = [...document.querySelectorAll('.book-card')].find(c => c.textContent.includes('TXT测试书'));
+      if (!card) return false;
+      card.click();
+      return true;
+    })()
+  `)
+  assert(openTxt, '找到了 TXT 卡片')
+  await wait(700)
+
+  const txtFormat = await js<string>(`document.querySelector('.detail-submeta')?.innerText ?? ''`)
+  assert(txtFormat.includes('TXT'), `详情标了格式：${txtFormat}`)
+  // TXT 也有「打开」按钮（用系统默认程序打开）
+  const txtHasOpen = await js<boolean>(`
+    [...document.querySelectorAll('.detail-actions button')].some(b => b.textContent.trim() === '打开')
+  `)
+  assert(txtHasOpen, 'TXT 也有「打开」按钮')
+  // 没有章节，所以不该有章节选择器
+  const txtHasChapters = await js<boolean>(`!!document.querySelector('.chapter-row')`)
+  assert(!txtHasChapters, 'TXT 没有章节列表')
+  // 没有封面，显示占位符（不能是坏图）
+  const txtCoverBroken = await js<boolean>(`
+    (() => {
+      const img = document.querySelector('.detail-cover img, .cover img');
+      return !!img && img.naturalWidth === 0;
+    })()
+  `)
+  assert(!txtCoverBroken, 'TXT 封面不是坏图')
 
   // 纸质书可以填页码（先填总页数，才能换算百分比）
   await js(`
@@ -1437,7 +1528,7 @@ app.whenReady().then(async () => {
   const bodyEmpty = await js<number>(`document.querySelectorAll('.add-popover-body input').length`)
   assert(bodyEmpty === 0, `没选类型时不显示表单（${bodyEmpty} 个输入框）`)
 
-  // 电子书页签：有拖拽上传区，并写清了约束
+  // 电子书页签：只有「选择文件」按钮，没有拖拽上传区
   await js(`
     (() => {
       const b = [...document.querySelectorAll('.add-tab')].find(x => x.textContent.includes('电子书'));
@@ -1447,25 +1538,20 @@ app.whenReady().then(async () => {
   `)
   await wait(300)
   const dropZone = await js<boolean>(`!!document.querySelector('.drop-zone')`)
-  assert(dropZone, '电子书页签有拖拽上传区')
-  const dropRules = await js<string>(`document.querySelector('.drop-zone-rules')?.innerText ?? ''`)
-  assert(dropRules.includes('PDF') && dropRules.includes('EPUB'), `拖拽区写明了支持格式：${dropRules}`)
-  assert(dropRules.includes('MB'), `拖拽区写明了大小上限：${dropRules}`)
-
-  // 拖拽时高亮
-  await js(`
+  assert(!dropZone, '电子书页签没有拖拽上传区了')
+  const pickBtn = await js<string>(`
     (() => {
-      const dz = document.querySelector('.drop-zone');
-      const dt = new DataTransfer();
-      dz.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
-      return true;
+      const b = [...document.querySelectorAll('.add-popover-body button')].find(x => x.textContent.includes('选择文件'));
+      return b ? b.textContent.trim() : '';
     })()
   `)
-  await wait(200)
-  const draggingHighlight = await js<boolean>(
-    `document.querySelector('.drop-zone')?.classList.contains('dragging') ?? false`
+  assert(pickBtn.includes('选择文件'), `有「选择文件」按钮：${pickBtn}`)
+  const ebookHint = await js<string>(`document.querySelector('.add-popover-body .field-hint')?.innerText ?? ''`)
+  assert(
+    ebookHint.includes('PDF') && ebookHint.includes('EPUB') && ebookHint.includes('TXT'),
+    `写明了支持的格式：${ebookHint}`
   )
-  assert(draggingHighlight, '拖拽时上传区高亮')
+  assert(ebookHint.includes('MB'), `写明了大小上限：${ebookHint}`)
 
   // 切到纸质书页签
   await js(`

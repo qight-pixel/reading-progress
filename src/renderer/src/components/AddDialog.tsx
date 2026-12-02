@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BookKind } from '../../../shared/types'
 import { KIND_LABELS } from '../../../shared/types'
 import { friendlyError } from '../ipc-error'
@@ -13,23 +13,13 @@ interface Props {
   onError: (msg: string) => void
 }
 
-/** 电子书支持的格式 */
-const ACCEPTED_EXT = ['pdf', 'epub']
 /** 单个文件大小上限（MB） */
 const MAX_SIZE_MB = 200
 /** 弹窗宽度，和 CSS 里的 .add-popover 对应 */
 const POPOVER_WIDTH = 460
 
-/** 校验一个电子书文件 */
-function checkFile(file: File): string | null {
-  const name = file.name.toLowerCase()
-  const ok = ACCEPTED_EXT.some((ext) => name.endsWith(`.${ext}`))
-  if (!ok) return `「${file.name}」不是支持的格式（只支持 PDF 和 EPUB）`
-  if (file.size > MAX_SIZE_MB * 1024 * 1024) {
-    return `「${file.name}」超过 ${MAX_SIZE_MB}MB`
-  }
-  return null
-}
+/** 格式说明（显示在界面上） */
+const FORMAT_HINT = '支持 PDF、EPUB、TXT'
 
 /**
  * 添加条目的弹窗。
@@ -55,11 +45,6 @@ export function AddDialog({
   const [webTitle, setWebTitle] = useState('')
   const [fetching, setFetching] = useState(false)
   const [coverUrl, setCoverUrl] = useState<string | undefined>()
-
-  // 电子书拖拽上传
-  const [dragging, setDragging] = useState(false)
-  const [droppedFile, setDroppedFile] = useState<string | null>(null)
-  const dragDepth = useRef(0)
 
   const popoverRef = useRef<HTMLDivElement>(null)
 
@@ -87,7 +72,7 @@ export function AddDialog({
 
     pop.style.top = `${top}px`
     pop.style.left = `${left}px`
-  }, [anchorRef, kind, dragging])
+  }, [anchorRef, kind])
 
   // 点外面关闭
   useEffect(() => {
@@ -107,23 +92,6 @@ export function AddDialog({
       document.removeEventListener('keydown', onKey)
     }
   }, [anchorRef, onClose])
-
-  /** 处理拖进来的电子书文件 */
-  const handleFiles = useCallback(
-    async (files: File[]) => {
-      const file = files[0]
-      if (!file) return
-      const err = checkFile(file)
-      if (err) {
-        onError(err)
-        return
-      }
-      // 拖进来的文件拿不到真实路径（浏览器安全限制），
-      // 得让用户再点一次按钮确认位置
-      setDroppedFile(file.name)
-    },
-    [onError]
-  )
 
   /** 用系统对话框选电子书 */
   const handlePickFile = async () => {
@@ -221,62 +189,19 @@ export function AddDialog({
         </div>
 
         <div className="add-popover-body">
-          {/* ---- 电子书：支持拖拽上传 ---- */}
+          {/* ---- 电子书 ---- */}
           {kind === 'ebook' && (
             <div className="field">
               <label className="field-label">选择文件</label>
 
-              <div
-                className={`drop-zone ${dragging ? 'dragging' : ''}`}
-                onDragEnter={(e) => {
-                  e.preventDefault()
-                  dragDepth.current += 1
-                  setDragging(true)
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  e.dataTransfer.dropEffect = 'copy'
-                }}
-                onDragLeave={(e) => {
-                  e.preventDefault()
-                  dragDepth.current -= 1
-                  if (dragDepth.current <= 0) {
-                    dragDepth.current = 0
-                    setDragging(false)
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  dragDepth.current = 0
-                  setDragging(false)
-                  void handleFiles([...e.dataTransfer.files])
-                }}
-              >
-                <div className="drop-zone-icon">📄</div>
-                <div className="drop-zone-text">
-                  {droppedFile ? (
-                    <>
-                      已选中 <strong>{droppedFile}</strong>
-                      <br />
-                      <span className="field-hint-inline">点下面的按钮确认文件位置</span>
-                    </>
-                  ) : dragging ? (
-                    '松手就放到这里'
-                  ) : (
-                    '把文件拖到这里'
-                  )}
-                </div>
-                <div className="drop-zone-rules">
-                  支持 PDF、EPUB
-                  <br />
-                  单文件 &lt; {MAX_SIZE_MB}MB，一次一个
-                </div>
-              </div>
-
               <button className="btn btn-primary" onClick={handlePickFile} disabled={busy}>
                 {busy ? '解析中…' : '选择文件…'}
               </button>
-              <div className="field-hint">不会拷贝文件，只记录路径</div>
+              <div className="field-hint">
+                {FORMAT_HINT}，单文件 &lt; {MAX_SIZE_MB}MB
+                <br />
+                不会拷贝文件，只记录路径
+              </div>
             </div>
           )}
 

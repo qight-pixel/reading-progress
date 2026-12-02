@@ -1,9 +1,9 @@
 /** 书籍格式 */
-export type BookFormat = 'pdf' | 'epub'
+export type BookFormat = 'pdf' | 'epub' | 'txt'
 
 /**
  * 条目的种类。
- * - ebook：有本地文件的电子书（PDF / EPUB）
+ * - ebook：有本地文件的电子书（PDF / EPUB / TXT）
  * - paper：纸质书，没有文件，只记页码
  * - web：网课 / 网站视频，记「已看 / 总量」
  */

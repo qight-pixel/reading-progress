@@ -4,6 +4,7 @@ import type { ParsedMeta } from '../../shared/types'
 import { formatOf } from '../book'
 import { parsePdf } from './pdf'
 import { parseEpub } from './epub'
+import { parseTxt } from './txt'
 import { extractEpubCover, extractQuickLookCover } from './cover'
 
 /**
@@ -13,7 +14,7 @@ import { extractEpubCover, extractQuickLookCover } from './cover'
 export async function parseBook(filePath: string): Promise<ParsedMeta> {
   const format = formatOf(filePath)
   if (!format) {
-    throw new Error('仅支持 PDF 和 EPUB 文件')
+    throw new Error('仅支持 PDF、EPUB 和 TXT 文件')
   }
   if (!existsSync(filePath)) {
     throw new Error(`文件不存在: ${filePath}`)
@@ -38,6 +39,23 @@ export async function parseBook(filePath: string): Promise<ParsedMeta> {
       }
     }
   }
+
+  if (format === 'txt') {
+    // TXT 没有封面也没有目录，解析失败就退到最简信息
+    try {
+      return await parseTxt(filePath)
+    } catch (err) {
+      console.error('[parser] TXT 解析失败:', err)
+      return {
+        format: 'txt',
+        title: basename(filePath).replace(/\.txt$/i, '') || '未命名',
+        author: '',
+        chapters: [],
+        cover: undefined
+      }
+    }
+  }
+
   try {
     const meta = await parseEpub(filePath)
     if (!meta.cover) {

@@ -1999,48 +1999,7 @@ body.platform-win32 .titlebar-content {
   flex: 1;
 }
 
-/* ---------- 拖拽上传区 ---------- */
-.drop-zone {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  border: 1.5px dashed var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  transition: border-color 0.15s, background 0.15s;
-}
-
-.drop-zone.dragging {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
-}
-
-.drop-zone-icon {
-  font-size: 26px;
-  line-height: 1;
-  flex: none;
-}
-
-.drop-zone-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.drop-zone-text strong {
-  color: var(--text);
-}
-
-.drop-zone-rules {
-  flex: none;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--text-dim);
-  text-align: right;
-}
-
+/* ---------- 网页封面预览 ---------- */
 .web-cover-preview {
   display: flex;
   align-items: center;

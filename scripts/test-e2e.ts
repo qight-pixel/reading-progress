@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 
     const book = createBook(file, parsed)
     if (book.cover?.startsWith('data:')) {
-      book.cover = saveCover(file, book.cover)
+      book.cover = await saveCover(file, book.cover)
     }
     store.mutate((d) => {
       d.books.push(book)
@@ -53,8 +53,11 @@ async function main(): Promise<void> {
 
   console.log('\n### 2. 封面落盘 ###')
   for (const b of added) {
-    assert(b.cover.startsWith('file://'), `封面缓存路径: ${b.cover}`)
+    assert(b.cover.startsWith('covers/'), `封面缓存路径: ${b.cover}`)
     assert(readCover(b.cover)!.startsWith('data:image/'), '封面可读回 data URL')
+    // 封面缩放过，不能是原始大图
+    const size = readCover(b.cover)!.length
+    assert(size < 2 * 1024 * 1024, `封面已压缩到合理大小（${Math.round(size / 1024)}KB）`)
   }
 
   console.log('\n### 3. 手动进度 ###')
@@ -251,8 +254,8 @@ async function main(): Promise<void> {
   assert(existsSync(dataFile), `数据文件存在: ${dataFile}`)
   const raw = JSON.parse(readFileSync(dataFile, 'utf-8'))
   assert(raw.books.length === added.length, `磁盘上书籍数: ${raw.books.length}`)
-  assert(raw.books[0].cover.startsWith('file://'), '磁盘上封面是路径而非 data URL')
-  assert(raw.version === 6, `数据版本已升级到 ${raw.version}`)
+  assert(raw.books[0].cover.startsWith('covers/'), '磁盘上封面是相对路径而非 data URL')
+  assert(raw.version === 7, `数据版本已升级到 ${raw.version}`)
   assert(Array.isArray(raw.books[0].notes), '磁盘上 notes 是数组')
   assert(Array.isArray(raw.tagOrder), '磁盘上 tagOrder 是数组')
   assert(Array.isArray(raw.notesBookOrder), '磁盘上 notesBookOrder 是数组')
@@ -279,7 +282,9 @@ async function main(): Promise<void> {
   console.log('\n### 10. 格式判定 ###')
   assert(formatOf('/x/a.pdf') === 'pdf', 'PDF 识别')
   assert(formatOf('/x/a.EPUB') === 'epub', 'EPUB 识别（大小写）')
-  assert(formatOf('/x/a.txt') === null, '非电子书返回 null')
+  assert(formatOf('/x/a.txt') === 'txt', 'TXT 识别')
+  assert(formatOf('/x/a.TXT') === 'txt', 'TXT 识别（大小写）')
+  assert(formatOf('/x/a.mobi') === null, '不支持的格式返回 null')
 
   console.log('\n### 11. 汇总页书籍拖拽顺序 ###')
   // 造两本书，专门测顺序

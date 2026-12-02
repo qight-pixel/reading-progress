@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { registerIpc } from './ipc'
 import { NORMAL_WIDTH } from './window'
+import { scheduleCoverRepair } from './cover-repair'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -56,6 +57,9 @@ function createWindow(): void {
 app.whenReady().then(() => {
   registerIpc()
   createWindow()
+
+  // 延后补全缺失的封面（不阻塞首屏）
+  scheduleCoverRepair()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

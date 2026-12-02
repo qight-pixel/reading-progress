@@ -484,6 +484,12 @@ export function BookDetail({
                       EPUB 没有真实页码，总页数需要自己填；不填就只能手动调百分比
                     </div>
                   )}
+
+                  {book.format === 'txt' && (
+                    <div className="field-hint">
+                      TXT 没有页码也没有目录，进度按百分比记；可以在下面自填章节名
+                    </div>
+                  )}
                 </>
               )}
             </div>

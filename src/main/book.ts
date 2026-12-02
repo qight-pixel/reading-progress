@@ -7,6 +7,7 @@ export function formatOf(filePath: string): BookFormat | null {
   const ext = extname(filePath).toLowerCase()
   if (ext === '.pdf') return 'pdf'
   if (ext === '.epub') return 'epub'
+  if (ext === '.txt') return 'txt'
   return null
 }
 
