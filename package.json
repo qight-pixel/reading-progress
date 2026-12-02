@@ -28,7 +28,9 @@
     "test:cover-scale": "tsx scripts/test-cover-scale.ts",
     "test:log": "esbuild scripts/test-log.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-log.cjs --external:@napi-rs/canvas --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-log.cjs",
     "test:pdf-cover": "esbuild scripts/test-pdf-cover.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-pdfcover.cjs --external:pdfjs-dist --external:@napi-rs/canvas \"--external:@napi-rs/canvas-*\" --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-pdfcover.cjs",
-    "test:pdf-flow": "esbuild scripts/test-pdf-flow.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-pdfflow.cjs --external:pdfjs-dist --external:@napi-rs/canvas \"--external:@napi-rs/canvas-*\" --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-pdfflow.cjs"
+    "test:pdf-flow": "esbuild scripts/test-pdf-flow.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-pdfflow.cjs --external:pdfjs-dist --external:@napi-rs/canvas \"--external:@napi-rs/canvas-*\" --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-pdfflow.cjs",
+    "test:cover-win": "node scripts/make-test-pdf.cjs && node scripts/make-test-epub.cjs && esbuild scripts/test-cover-windows.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-coverwin.cjs --external:pdfjs-dist --external:@napi-rs/canvas \"--external:@napi-rs/canvas-*\" --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-coverwin.cjs",
+    "test:cover-real": "esbuild scripts/test-cover-real.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-coverreal.cjs --external:pdfjs-dist --external:@napi-rs/canvas \"--external:@napi-rs/canvas-*\" --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-coverreal.cjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",

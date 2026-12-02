@@ -2,8 +2,10 @@ import { existsSync, mkdirSync, rmSync } from 'fs'
 import { readFile } from 'fs/promises'
 import { createRequire } from 'module'
 import { dirname, join } from 'path'
+import { pathToFileURL } from 'url'
 import { app } from 'electron'
 import { logLine } from '../logger'
+import { looksLikeImage } from '../image-detect'
 
 /**
  * PDF 封面渲染（跨平台，不依赖 Swift）。
@@ -75,6 +77,108 @@ export function pdfjsResourceDirs(): { fonts: string; cmaps: string } {
 
 /** 已经加载好的 @napi-rs/canvas 模块（供 CanvasFactory 用） */
 let canvasModule: any = null
+
+/**
+ * 找到 pdfjs 的 worker 脚本（pdf.worker.mjs）。
+ *
+ * 踩过的坑（Windows 上所有 PDF 都提不出封面）：
+ * pdfjs 在 Node 下没有真 worker，会走「假 worker」——
+ * 也就是把 worker 脚本 import 进来跑在主线程。
+ * 但它 import 的是相对路径 "./pdf.worker.mjs"，
+ * 相对于打包后的 bundle 位置。打包时这个文件压根没被打进去，
+ * 于是 getDocument 直接抛：
+ *
+ *   Setting up fake worker failed: "Cannot find module '.../pdf.worker.mjs'"
+ *
+ * 结果就是整个 PDF 解析流程挂掉 ——
+ * 不只是封面，连页数和目录都拿不到。
+ *
+ * 所以要把 worker 脚本单独拷到 resources/pdfjs/ 下，
+ * 然后在这里用绝对路径告诉 pdfjs 去哪找。
+ */
+function findPdfWorker(): string | undefined {
+  const candidates: string[] = []
+
+  // 打包后：resources/pdfjs/pdf.worker.mjs
+  if (process.resourcesPath) {
+    candidates.push(join(process.resourcesPath, 'pdfjs', 'pdf.worker.mjs'))
+  }
+
+  // 开发时：node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
+  try {
+    const require = createRequire(import.meta.url)
+    candidates.push(
+      join(dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build', 'pdf.worker.mjs')
+    )
+  } catch {
+    // 没装（打包后正常情况），忽略
+  }
+
+  try {
+    candidates.push(
+      join(app.getAppPath(), 'node_modules', 'pdfjs-dist', 'legacy', 'build', 'pdf.worker.mjs')
+    )
+  } catch {
+    // 不在 Electron 里，跳过
+  }
+  candidates.push(
+    join(process.cwd(), 'node_modules', 'pdfjs-dist', 'legacy', 'build', 'pdf.worker.mjs')
+  )
+
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p
+  }
+  return undefined
+}
+
+/**
+ * 让 pdfjs 能找到 worker（对外暴露给 parsePdf 用）。
+ */
+export async function ensurePdfWorker(pdfjs: any): Promise<void> {
+  await ensureWorker(pdfjs)
+}
+
+/**
+ * 让 pdfjs 能找到 worker。
+ *
+ * 有两条路：
+ * 1) 把 worker 脚本 import 进来到 globalThis.pdfjsWorker
+ *    —— pdfjs 会优先用这个，稳，不受路径影响。
+ * 2) 设置 GlobalWorkerOptions.workerSrc 指向绝对路径。
+ *
+ * 两条都试，哪条先通用哪条。
+ */
+let workerReady: Promise<void> | null = null
+
+async function ensureWorker(pdfjs: any): Promise<void> {
+  if (workerReady) return workerReady
+
+  workerReady = (async () => {
+    // 1) 直接 import worker 脚本，挂到 globalThis
+    try {
+      const worker: any = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
+      ;(globalThis as any).pdfjsWorker = worker
+      logLine('[cover] pdfjs worker 已就绪（globalThis.pdfjsWorker）')
+      return
+    } catch (err) {
+      logLine(
+        `[cover] pdfjs worker import 失败：${err instanceof Error ? err.message : String(err)}`
+      )
+    }
+
+    // 2) 退而求其次：告诉 pdfjs worker 在哪
+    const workerPath = findPdfWorker()
+    if (workerPath) {
+      pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href
+      logLine(`[cover] pdfjs worker 路径：${workerPath}`)
+      return
+    }
+
+    logLine('[cover] 找不到 pdfjs worker，PDF 解析会失败')
+  })()
+
+  return workerReady
+}
 
 /**
  * 自定义 CanvasFactory。
@@ -178,6 +282,9 @@ export async function renderPdfCoverWithPdfjs(
     const createCanvas = canvasModule.createCanvas
 
     const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    // 关键：worker 必须先就位，否则 getDocument 会直接抛
+    // "Setting up fake worker failed: Cannot find module .../pdf.worker.mjs"
+    await ensureWorker(pdfjs)
 
     const data = new Uint8Array(await readFile(filePath))
     const dirs = pdfjsResourceDirs()
@@ -272,6 +379,14 @@ export async function isBlankCanvas(png: Buffer): Promise<boolean> {
   // 有内容的封面至少几十 KB）
   if (png.length > 4096) return false
 
+  // 连文件头都不对，那就不是图片，直接当坏的。
+  // 实测有 EPUB 把 XHTML 页面存成了封面，
+  // loadImage 会报 "Unsupported image type"。
+  if (!looksLikeImage(png)) {
+    logLine('[cover] 封面内容不是图片（文件头不对），当作坏图')
+    return true
+  }
+
   try {
     const { createCanvas, loadImage } = await import('@napi-rs/canvas')
     const img = await loadImage(png)
@@ -291,9 +406,11 @@ export async function isBlankCanvas(png: Buffer): Promise<boolean> {
     // 超过 0.5% 的像素不是白色，就认为有内容
     return notWhite / total < 0.005
   } catch (err) {
-    // 判断不了就按大小保守处理
+    // 解不开就说明这张图有问题，当坏图处理。
+    // （两个调用点的语义都是「这张图还能用吗」，
+    //   解不开当然就是不能用。）
     logLine(`[cover] 判断封面是否空白失败：${err instanceof Error ? err.message : String(err)}`)
-    return png.length < 1024
+    return true
   }
 }
 

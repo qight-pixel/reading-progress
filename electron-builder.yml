@@ -18,6 +18,18 @@ extraResources:
     to: pdfjs/standard_fonts
   - from: node_modules/pdfjs-dist/cmaps
     to: pdfjs/cmaps
+  # pdfjs 的 worker 脚本。
+  #
+  # 踩过的坑（Windows 上所有 PDF 都提不出封面、连页数都没有）：
+  # pdfjs 在 Node 下没有真 worker，会把 worker 脚本 import 到主线程跑。
+  # 但它 import 的是相对路径 "./pdf.worker.mjs"，
+  # 相对于打包后的 bundle 位置 —— 那个文件压根没被打进去，
+  # 于是 getDocument 直接抛
+  # "Setting up fake worker failed: Cannot find module .../pdf.worker.mjs"。
+  #
+  # 所以要单独拷到 resources/pdfjs/ 下，代码里用绝对路径指过去。
+  - from: node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
+    to: pdfjs/pdf.worker.mjs
   # @napi-rs/canvas 的原生二进制。
   # 它按平台拆成了独立的 optional dependency，
   # electron-builder 只会带上「构建机当前平台」的那一份，

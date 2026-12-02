@@ -6,7 +6,7 @@ import { parseBook } from './parser'
 import { readCover, saveCover } from './covers'
 import { logLine } from './logger'
 import { resolveStoredPath } from './paths'
-import { isBlankCanvas } from './parser/pdf-cover-pdfjs'
+import { isBlankCanvas, renderPdfCoverWithPdfjs } from './parser/pdf-cover-pdfjs'
 
 /**
  * 启动时修复缺失的封面。
@@ -103,11 +103,26 @@ export async function repairMissingCovers(): Promise<number> {
       logLine(`[cover] 正在补「${book.meta.title}」，原文件：${book.filePath}`)
       // 重新解析原文件拿封面
       const parsed = await parseBook(book.filePath!)
-      if (!parsed.cover?.startsWith('data:')) {
+      let cover = parsed.cover
+
+      // 解析链路（parseBook）失败时，PDF 还有一条单独的路：
+      // 直接调渲染器。parseBook 内部会吞掉异常，
+      // 所以这里拿不到 cover 时不知道到底为什么失败，
+      // 单独再试一次顺便把错误记下来。
+      if (!cover?.startsWith('data:') && book.filePath?.toLowerCase().endsWith('.pdf')) {
+        const direct = await renderPdfCoverWithPdfjs(book.filePath)
+        if (direct?.startsWith('data:')) {
+          cover = direct
+        } else {
+          logLine(`[cover] 「${book.meta.title}」直接渲染 PDF 也没有封面`)
+        }
+      }
+
+      if (!cover?.startsWith('data:')) {
         logLine(`[cover] 「${book.meta.title}」没能提取出封面`)
         continue
       }
-      const saved = await saveCover(book.filePath!, parsed.cover)
+      const saved = await saveCover(book.filePath!, cover)
       store.mutate((data) => {
         const b = data.books.find((x) => x.id === book.id)
         if (b) {

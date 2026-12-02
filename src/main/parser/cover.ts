@@ -4,6 +4,7 @@ import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
 import type { ParsedMeta } from '../../shared/types'
 import { logLine } from '../logger'
+import { looksLikeImage } from '../image-detect'
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -69,12 +70,28 @@ export async function extractEpubCover(filePath: string): Promise<string | undef
     }
 
     // 1) properties 含 cover-image
-    for (const item of manifestItems) {
-      const props = String(item?.['@_properties'] ?? '')
-      if (props.includes('cover-image') && item?.['@_href']) {
-        coverHref = fromOpf(item['@_href'])
-        break
-      }
+    //
+    // 踩过的坑：一个 EPUB 里可能有好几个 item 都标了 cover-image，
+    // 其中一个是 XHTML 页面（text/cover.xhtml），一个是真正的图片。
+    // 之前不挑类型直接取第一个，结果把 HTML 当图片存成了封面，
+    // 显示成灰色方块，还报 "Unsupported image type"。
+    // 所以这里只认真正的图片资源。
+    const isImageItem = (item: any): boolean => {
+      const href = String(item?.['@_href'] ?? '').toLowerCase()
+      if (!href) return false
+      if (!/\.(jpg|jpeg|png|gif|webp|bmp|tiff?)$/.test(href)) return false
+      // media-type 说了算（更准），没有就退回扩展名
+      const type = String(item?.['@_media-type'] ?? '').toLowerCase()
+      if (type && !type.startsWith('image/')) return false
+      return true
+    }
+
+    const coverImageItems = manifestItems.filter(
+      (item: any) =>
+        String(item?.['@_properties'] ?? '').includes('cover-image') && isImageItem(item)
+    )
+    if (coverImageItems.length > 0) {
+      coverHref = fromOpf(coverImageItems[0]['@_href'])
     }
 
     // 2) <meta name="cover" content="id"/>
@@ -86,7 +103,9 @@ export async function extractEpubCover(filePath: string): Promise<string | undef
       )
       const contentId = coverMeta?.['@_content']
       if (contentId) {
-        const found = manifestItems.find((i: any) => i?.['@_id'] === contentId)
+        const found = manifestItems.find(
+          (i: any) => i?.['@_id'] === contentId && isImageItem(i)
+        )
         if (found?.['@_href']) coverHref = fromOpf(found['@_href'])
       }
     }
@@ -104,6 +123,35 @@ export async function extractEpubCover(filePath: string): Promise<string | undef
       if (candidates.length > 0) coverHref = candidates[0]
     }
 
+    // 4) 兜底：只有 XHTML 页面被标成 cover-image，
+    //    那就去找那个页面里引用的第一张图。
+    if (!coverHref) {
+      const coverPageItems = manifestItems.filter(
+        (item: any) =>
+          String(item?.['@_properties'] ?? '').includes('cover-image') &&
+          /\.(xhtml|html|htm)$/i.test(String(item?.['@_href'] ?? ''))
+      )
+      for (const item of coverPageItems) {
+        const pageHref = fromOpf(item['@_href'])
+        const pageFile = zip.file(pageHref)
+        if (!pageFile) continue
+        let html = ''
+        try {
+          html = await pageFile.async('string')
+        } catch {
+          continue
+        }
+        // 找页面里 <img src="..."> 引用的图片
+        const imgMatch = /<img[^>]+src\s*=\s*["']([^"']+)["']/i.exec(html)
+        if (!imgMatch) continue
+        const imgHref = fromOpf(imgMatch[1])
+        if (zip.file(imgHref)) {
+          coverHref = imgHref
+          break
+        }
+      }
+    }
+
     if (!coverHref) return undefined
 
     const coverFile = zip.file(coverHref)
@@ -113,6 +161,15 @@ export async function extractEpubCover(filePath: string): Promise<string | undef
     const mime =
       ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
     const content = await coverFile.async('nodebuffer')
+
+    // 校验一下真的是图片（靠魔数，不靠扩展名）。
+    // 扩展名骗人的情况真的存在（把 HTML 存成 .jpg），
+    // 存进去的话界面上就是一个坏掉的灰方块。
+    if (!looksLikeImage(content)) {
+      logLine(`[cover] EPUB 封面候选 ${coverHref} 不是图片，已跳过`)
+      return undefined
+    }
+
     return `data:${mime};base64,${content.toString('base64')}`
   } catch (err) {
     console.error('[cover] EPUB 封面提取失败:', err)

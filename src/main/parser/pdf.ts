@@ -2,7 +2,7 @@ import { readFile } from 'fs/promises'
 import { basename } from 'path'
 import type { Chapter, ParsedMeta } from '../../shared/types'
 import { renderPdfCover } from './pdf-cover'
-import { pdfjsResourceDirs } from './pdf-cover-pdfjs'
+import { pdfjsResourceDirs, ensurePdfWorker } from './pdf-cover-pdfjs'
 
 /** pdfjs-dist 在 Node 下需要一些 polyfill */
 async function loadPdfjs(): Promise<any> {
@@ -57,6 +57,12 @@ export async function parsePdf(filePath: string): Promise<ParsedMeta> {
   const data = new Uint8Array(await readFile(filePath))
   const pdfjs = await loadPdfjs()
   const dirs = pdfjsResourceDirs()
+
+  // 关键：worker 必须先就位。
+  // 打包后 pdf.worker.mjs 不在 bundle 旁边，
+  // pdfjs 会抛 "Setting up fake worker failed: Cannot find module ..."，
+  // 整个解析流程直接挂掉（页数、目录、封面全都拿不到）。
+  await ensurePdfWorker(pdfjs)
 
   const doc = await pdfjs.getDocument({
     data,
