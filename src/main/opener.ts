@@ -1,72 +1,19 @@
-import { execFile } from 'child_process'
+import { shell } from 'electron'
 import { existsSync } from 'fs'
-import { platform } from 'os'
-import type { ReaderKind } from '../shared/api'
-
-/** 各阅读器的 bundle id 与应用名 */
-const READERS: Record<ReaderKind, { bundleId: string; appName: string; exts: string[] }> = {
-  books: {
-    bundleId: 'com.apple.iBooksX',
-    appName: 'Books',
-    exts: ['.epub', '.pdf']
-  },
-  wps: {
-    bundleId: 'com.kingsoft.wpsoffice.mac',
-    appName: 'wpsoffice',
-    exts: ['.pdf', '.epub', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx']
-  },
-  preview: {
-    bundleId: 'com.apple.Preview',
-    appName: 'Preview',
-    exts: ['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.tiff', '.heic']
-  }
-}
-
-/** 该阅读器是否支持这个文件类型 */
-export function readerSupports(reader: ReaderKind, filePath: string): boolean {
-  const lower = filePath.toLowerCase()
-  return READERS[reader].exts.some((ext) => lower.endsWith(ext))
-}
 
 /**
- * 用外部阅读器打开书籍。
- * 优先用 bundle id（不受应用改名影响），失败后回退到应用名。
+ * 用系统默认程序打开文件。
+ *
+ * 行为和在访达 / 资源管理器里双击文件完全一致：
+ * 走系统的文件类型关联，用户把 PDF 的默认程序设成 WPS，
+ * 这里就用 WPS 打开。
  */
-export async function openWithReader(filePath: string, reader: ReaderKind): Promise<void> {
-  if (platform() !== 'darwin') {
-    throw new Error('当前仅支持 macOS')
-  }
+export async function openWithSystem(filePath: string): Promise<void> {
   if (!existsSync(filePath)) {
     throw new Error(`文件不存在：${filePath}`)
   }
-
-  const { bundleId, appName } = READERS[reader]
-
-  const attempts: { cmd: string; args: string[] }[] = [
-    { cmd: '/usr/bin/open', args: ['-b', bundleId, filePath] },
-    { cmd: '/usr/bin/open', args: ['-a', appName, filePath] }
-  ]
-
-  let lastError: unknown = null
-  for (const attempt of attempts) {
-    try {
-      await run(attempt.cmd, attempt.args)
-      return
-    } catch (err) {
-      lastError = err
-    }
+  const err = await shell.openPath(filePath)
+  if (err) {
+    throw new Error(`无法打开该文件：${err}`)
   }
-
-  throw new Error(
-    `无法用 ${appName} 打开该文件：${lastError instanceof Error ? lastError.message : String(lastError)}`
-  )
-}
-
-function run(cmd: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: 20000 }, (err) => {
-      if (err) reject(err)
-      else resolve()
-    })
-  })
 }

@@ -13,8 +13,6 @@ import type {
   Tag
 } from './types'
 
-export type ReaderKind = 'books' | 'wps' | 'preview'
-
 /** 抓网页得到的元信息 */
 export interface WebMeta {
   title?: string
@@ -65,9 +63,9 @@ export interface ReadingApi {
     reorderBooks(orderedIds: string[]): Promise<void>
     /** 保存某个章节组内笔记的拖拽顺序 */
     reorder(bookId: string, orderedIds: string[]): Promise<Book>
-    /** 选图片文件，拷贝到缓存目录，返回 file:// 路径 */
+    /** 选图片文件，拷贝到缓存目录，返回相对路径 */
     pickImages(): Promise<string[]>
-    /** 保存粘贴进来的图片（data URL），返回 file:// 路径 */
+    /** 保存粘贴进来的图片（data URL），返回相对路径 */
     saveImage(dataUrl: string): Promise<string>
   }
   tags: {
@@ -82,7 +80,8 @@ export interface ReadingApi {
     pickFile(): Promise<string | null>
   }
   open: {
-    withReader(id: string, reader: ReaderKind): Promise<void>
+    /** 用系统默认程序打开文件（和双击文件的行为一致） */
+    withSystem(id: string): Promise<void>
   }
   app: {
     exportData(): Promise<string | null>
@@ -90,6 +89,8 @@ export interface ReadingApi {
     version(): Promise<string>
     /** 复制文本到系统剪贴板 */
     copyText(text: string): Promise<boolean>
+    /** 宿主平台（'darwin' | 'win32' | 'linux'），用来适配文案 */
+    platform(): Promise<string>
   }
   /** 窗口状态：置顶 / 窄栏笔记模式 */
   window: {

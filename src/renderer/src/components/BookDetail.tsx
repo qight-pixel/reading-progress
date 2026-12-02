@@ -16,7 +16,7 @@ import {
 import { NoteComposer, NoteGroups } from './NoteEditor'
 import { useUnsaved } from './unsaved'
 import { copyText } from '../clipboard'
-import type { ReaderKind } from '../../../shared/api'
+import { useIsMac } from '../platform'
 
 interface Props {
   book: Book
@@ -25,7 +25,8 @@ interface Props {
   onUpdate: (book: Book) => void
   onRemove: () => void
   onCreateTag: (name: string, color?: string) => Promise<Tag>
-  onOpen: (reader: ReaderKind) => void
+  /** 用系统默认程序打开文件 */
+  onOpen: () => void
   /** 网课：用浏览器打开网址 */
   onOpenUrl: () => void
   onError: (msg: string) => void
@@ -37,12 +38,6 @@ interface Props {
    */
   compact?: boolean
 }
-
-const READER_OPTIONS: { kind: ReaderKind; label: string }[] = [
-  { kind: 'books', label: 'Apple Books' },
-  { kind: 'wps', label: 'WPS' },
-  { kind: 'preview', label: '预览' }
-]
 
 /** 阅读进度编辑器的表单状态 */
 interface ProgressForm {
@@ -113,6 +108,7 @@ export function BookDetail({
   // 「复制网址」按钮的成功反馈：复制后文字变成「已复制」
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<number | null>(null)
+  const isMac = useIsMac()
   const { register } = useUnsaved()
 
   // 切换书籍时重置表单
@@ -358,20 +354,20 @@ export function BookDetail({
             <span className="detail-actions-hint">纸质书没有文件，进度按页码记录</span>
           ) : (
             <>
-              <div className="reader-buttons">
-                {READER_OPTIONS.map((opt) => (
-                  <button key={opt.kind} className="btn btn-sm" onClick={() => onOpen(opt.kind)}>
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
               <button
-                className="btn btn-sm btn-ghost"
-                onClick={() => window.api.books.reveal(book.id)}
-                title="在访达中显示"
+                className="btn btn-sm"
+                onClick={onOpen}
+                title="用系统默认程序打开（和双击文件一样）"
               >
-                定位文件
+                打开
               </button>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => window.api.books.reveal(book.id)}
+                  title={isMac ? '在访达中显示' : '在资源管理器中显示'}
+                >
+                  定位文件
+                </button>
             </>
           )}
         </div>

@@ -2,13 +2,16 @@ import { execFile } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs'
 import { dirname, join } from 'path'
 import { app } from 'electron'
+import { renderPdfCoverWithPdfjs } from './pdf-cover-pdfjs'
 
 /**
- * PDF 封面渲染：优先用 macOS 原生 PDFKit（渲染质量最好，中文/特殊字体都正常）。
+ * PDF 封面渲染。
  *
- * 首次调用时会用 swiftc 编译内置的 PDFCover.swift，编译结果缓存在
- * ~/Library/Application Support/reading-progress/bin/pdfcover，
- * 之后直接复用。
+ * macOS：用原生 PDFKit（渲染质量最好，中文/特殊字体都正常）。
+ *   首次调用时会用 swiftc 编译内置的 PDFCover.swift，
+ *   编译结果缓存在 <userData>/bin/pdfcover，之后直接复用。
+ *
+ * Windows / Linux：用 pdfjs-dist 渲染（跨平台，无需额外工具链）。
  */
 
 /** PDFCover.swift 的候选位置：开发时在项目 scripts/，打包后在 resources/ */
@@ -33,8 +36,10 @@ function binaryPath(): string {
   return join(app.getPath('userData'), 'bin', 'pdfcover')
 }
 
-/** 编译 Swift helper（带缓存） */
+/** 编译 Swift helper（带缓存）。非 macOS 直接返回 null。 */
 async function ensureBinary(): Promise<string | null> {
+  // 只有 macOS 才有 swiftc / PDFKit
+  if (process.platform !== 'darwin') return null
   if (cachedBinary) return cachedBinary
 
   const target = binaryPath()
@@ -84,25 +89,29 @@ function run(cmd: string, args: string[], timeout: number): Promise<void> {
  */
 export async function renderPdfCover(filePath: string, maxSize = 600): Promise<string | undefined> {
   const bin = await ensureBinary()
-  if (!bin) return undefined
 
-  const tmpDir = join(app.getPath('temp'), `rp-pdf-${Date.now()}`)
-  const outPath = join(tmpDir, 'cover.png')
-
-  try {
-    if (!existsSync(tmpDir)) mkdirSync(tmpDir, { recursive: true })
-    await run(bin, [filePath, outPath, String(maxSize)], 30000)
-    if (!existsSync(outPath)) return undefined
-    const buf = readFileSync(outPath)
-    return `data:image/png;base64,${buf.toString('base64')}`
-  } catch (err) {
-    console.error('[cover] PDF 渲染失败:', err)
-    return undefined
-  } finally {
+  // macOS 走原生 PDFKit
+  if (bin) {
+    const tmpDir = join(app.getPath('temp'), `rp-pdf-${Date.now()}`)
+    const outPath = join(tmpDir, 'cover.png')
     try {
-      rmSync(tmpDir, { recursive: true, force: true })
-    } catch {
-      // 忽略清理失败
+      if (!existsSync(tmpDir)) mkdirSync(tmpDir, { recursive: true })
+      await run(bin, [filePath, outPath, String(maxSize)], 30000)
+      if (existsSync(outPath)) {
+        const buf = readFileSync(outPath)
+        return `data:image/png;base64,${buf.toString('base64')}`
+      }
+    } catch (err) {
+      console.error('[cover] PDF 渲染失败:', err)
+    } finally {
+      try {
+        rmSync(tmpDir, { recursive: true, force: true })
+      } catch {
+        // 忽略清理失败
+      }
     }
   }
+
+  // Windows / Linux，或者 macOS 原生失败时，用 pdfjs 兜底
+  return renderPdfCoverWithPdfjs(filePath, maxSize)
 }

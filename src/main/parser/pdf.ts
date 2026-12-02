@@ -2,6 +2,7 @@ import { readFile } from 'fs/promises'
 import { basename } from 'path'
 import type { Chapter, ParsedMeta } from '../../shared/types'
 import { renderPdfCover } from './pdf-cover'
+import { pdfjsResourceDirs } from './pdf-cover-pdfjs'
 
 /** pdfjs-dist 在 Node 下需要一些 polyfill */
 async function loadPdfjs(): Promise<any> {
@@ -55,13 +56,20 @@ async function resolveOutlinePage(doc: any, item: any): Promise<number | undefin
 export async function parsePdf(filePath: string): Promise<ParsedMeta> {
   const data = new Uint8Array(await readFile(filePath))
   const pdfjs = await loadPdfjs()
+  const dirs = pdfjsResourceDirs()
 
   const doc = await pdfjs.getDocument({
     data,
-    // 禁用不需要的 worker，避免 Node 下找不到 worker 文件
+    // 这里只读元数据和书签，不渲染页面，
+    // 所以 disableFontFace 开着没关系（省掉字体加载）。
+    // 真正要渲染封面时走 renderPdfCover，那边必须关掉它。
     disableFontFace: true,
     isEvalSupported: false,
-    useSystemFonts: false
+    useSystemFonts: false,
+    // 指定字体路径，Windows 打包后也能正常解析带字体的 PDF
+    standardFontDataUrl: dirs.fonts + '/',
+    cMapUrl: dirs.cmaps + '/',
+    cMapPacked: true
   }).promise
 
   const totalPages = doc.numPages
@@ -94,7 +102,7 @@ export async function parsePdf(filePath: string): Promise<ParsedMeta> {
     // 无大纲的书，用空数组
   }
 
-  // 3) 封面：用 macOS 原生 PDFKit 渲染第一页（pdfjs 在 Node 下渲染中文会空白）
+  // 3) 封面：macOS 用原生 PDFKit，其它平台用 pdfjs 渲染第一页
   const cover = await renderPdfCover(filePath)
 
   await doc.destroy()

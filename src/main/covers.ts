@@ -2,10 +2,14 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
+import { resolveStoredPath, toStoredPath } from './paths'
 
 /**
- * 封面缓存目录：~/Library/Application Support/reading-progress/covers
+ * 封面缓存目录：<userData>/covers
  * 封面以文件形式存放，避免把几 MB 的 data URL 塞进 JSON 数据文件。
+ *
+ * 存的是相对于 userData 的路径（如 covers/abc.img），
+ * 这样数据目录整个拷到别的电脑也能用。
  */
 export function coversDir(): string {
   return join(app.getPath('userData'), 'covers')
@@ -17,7 +21,7 @@ function cacheName(filePath: string): string {
 }
 
 /**
- * 保存封面 data URL 到磁盘，返回可给 <img> 用的 file:// 路径。
+ * 保存封面 data URL 到磁盘，返回可给 <img> 用的相对路径。
  *
  * key 一般是文件路径；网课的封面用网址当 key，
  * 保证同一个网址只存一份。
@@ -29,13 +33,12 @@ export function saveCover(key: string, dataUrl: string): string {
   const target = join(dir, cacheName(key))
   // 直接存原始 data URL 内容，读取时原样返回，省去 base64 解码开销
   writeFileSync(target, dataUrl, 'utf-8')
-  return `file://${target}`
+  return toStoredPath(target)
 }
 
 /** 读取缓存的封面 */
 export function readCover(storedPath: string): string | undefined {
-  if (!storedPath.startsWith('file://')) return undefined
-  const path = storedPath.replace('file://', '')
+  const path = resolveStoredPath(storedPath)
   try {
     if (!existsSync(path)) return undefined
     return readFileSync(path, 'utf-8')
@@ -46,8 +49,7 @@ export function readCover(storedPath: string): string | undefined {
 
 /** 删除封面缓存（移除书籍时调用） */
 export function removeCover(storedPath: string): void {
-  if (!storedPath.startsWith('file://')) return
-  const path = storedPath.replace('file://', '')
+  const path = resolveStoredPath(storedPath)
   try {
     if (existsSync(path)) {
       unlinkSync(path)

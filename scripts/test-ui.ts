@@ -726,7 +726,9 @@ app.whenReady().then(async () => {
       return p;
     })()
   `)
-  assert(imgSaved.startsWith('file://'), `图片存到缓存: ${imgSaved}`)
+  // 图片存的是相对 userData 的路径（不是绝对路径，这样数据目录整个拷走也能用）
+  assert(imgSaved.startsWith('note-images/'), `图片存到缓存: ${imgSaved}`)
+  assert(!imgSaved.includes('/Users/'), `图片路径不含绝对路径: ${imgSaved}`)
 
   // 加一条带图的笔记
   await js(`
@@ -765,7 +767,7 @@ app.whenReady().then(async () => {
   )
   assert(!rawData.includes('data:image'), '数据文件里没有 data URL')
   assert(rawData.includes('"images"'), '数据文件里有 images 字段')
-  assert(rawData.includes('file://'), '图片存的是缓存路径')
+  assert(rawData.includes('note-images/'), '图片存的是相对路径（可跨机器搬迁）')
 
   const openSummary = await js<boolean>(`
     (() => {
@@ -1162,6 +1164,39 @@ app.whenReady().then(async () => {
 
   // ---- 12. 纸质书与网课 ----
   console.log('\n### 纸质书与网课 ###')
+
+  // ---- 11b. 「打开」按钮：直接用系统默认程序，不再选阅读器 ----
+  console.log('\n### 打开按钮 ###')
+  // 找一张电子书的卡片（只有电子书才有「打开」）
+  const clickedEbook = await js<boolean>(`
+    (() => {
+      const c = [...document.querySelectorAll('.book-card')].find(x =>
+        [...x.querySelectorAll('.card-actions button')].some(b => b.textContent.trim() === '打开')
+      );
+      if (!c) return false;
+      c.click();
+      return true;
+    })()
+  `)
+  assert(clickedEbook, '找到有「打开」按钮的电子书卡片')
+  await wait(900)
+  const detailOpenBtn = await js<string>(`
+    (() => {
+      const b = [...document.querySelectorAll('.detail-actions button')].find(x => x.textContent.trim() === '打开');
+      return b ? (b.getAttribute('title') ?? '') : '';
+    })()
+  `)
+  assert(
+    detailOpenBtn.includes('默认程序'),
+    `详情里的「打开」按钮说明用默认程序打开：${detailOpenBtn}`
+  )
+  // 不再有阅读器选择菜单
+  const hasReaderMenu = await js<boolean>(`!!document.querySelector('.reader-buttons')`)
+  assert(!hasReaderMenu, '不再有「用哪个阅读器打开」的按钮组')
+  const hasAppleBooks = await js<string>(`
+    document.body.innerText.includes('Apple Books') ? 'yes' : 'no'
+  `)
+  assert(hasAppleBooks === 'no', '界面上不再出现 Apple Books（跨平台）')
 
   // 打开详情前先关掉可能开着的浮层
   await closeDetail()

@@ -1,4 +1,5 @@
 import { existsSync } from 'fs'
+import { basename } from 'path'
 import type { ParsedMeta } from '../../shared/types'
 import { formatOf } from '../book'
 import { parsePdf } from './pdf'
@@ -29,7 +30,8 @@ export async function parseBook(filePath: string): Promise<ParsedMeta> {
       console.error('[parser] PDF 解析失败:', err)
       return {
         format: 'pdf',
-        title: filePath.split('/').pop()?.replace(/\.pdf$/i, '') ?? '未命名',
+        // 用 basename 而不是 split('/')：Windows 上路径分隔符是 \
+        title: basename(filePath).replace(/\.pdf$/i, '') || '未命名',
         author: '',
         chapters: [],
         cover: await extractQuickLookCover(filePath)
@@ -49,7 +51,7 @@ export async function parseBook(filePath: string): Promise<ParsedMeta> {
     console.error('[parser] EPUB 解析失败:', err)
     return {
       format: 'epub',
-      title: filePath.split('/').pop()?.replace(/\.epub$/i, '') ?? '未命名',
+      title: basename(filePath).replace(/\.epub$/i, '') || '未命名',
       author: '',
       chapters: [],
       cover: await extractQuickLookCover(filePath)

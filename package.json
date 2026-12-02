@@ -13,15 +13,20 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "dist:mac": "electron-vite build && electron-builder --mac --dir",
     "dist:mac-dmg": "electron-vite build && electron-builder --mac dmg",
+    "dist:win": "electron-vite build && electron-builder --win nsis portable",
     "dist:open": "npm run dist:mac && open \"release/mac-arm64/阅读进度记录.app\"",
     "icon": "swiftc -O -o /tmp/makeicon scripts/MakeIcon.swift && /tmp/makeicon build/icon.png",
-    "test:parser": "esbuild scripts/test-parser.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-parser.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-parser.cjs",
-    "test:e2e": "esbuild scripts/test-e2e.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-e2e.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-e2e.cjs",
-    "capture": "esbuild scripts/capture-ui.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-capture.cjs --external:electron --external:pdfjs-dist && electron scripts/.tmp-capture.cjs",
-    "test:ui": "esbuild scripts/test-ui.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-ui.cjs --external:electron --external:pdfjs-dist && electron scripts/.tmp-ui.cjs",
-    "test:notes": "esbuild scripts/test-note-images.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-notes.cjs --external:pdfjs-dist --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-notes.cjs"
+    "icon:win": "tsx scripts/make-ico.ts",
+    "check:platform": "tsx scripts/check-cross-platform.ts",
+    "test:parser": "esbuild scripts/test-parser.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-parser.cjs --external:pdfjs-dist --external:@napi-rs/canvas --external:@napi-rs/canvas-* --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-parser.cjs",
+    "test:e2e": "esbuild scripts/test-e2e.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-e2e.cjs --external:pdfjs-dist --external:@napi-rs/canvas --external:@napi-rs/canvas-* --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-e2e.cjs",
+    "capture": "esbuild scripts/capture-ui.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-capture.cjs --external:electron --external:pdfjs-dist --external:@napi-rs/canvas --external:@napi-rs/canvas-* && electron scripts/.tmp-capture.cjs",
+    "test:ui": "esbuild scripts/test-ui.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-ui.cjs --external:electron --external:pdfjs-dist --external:@napi-rs/canvas --external:@napi-rs/canvas-* && electron scripts/.tmp-ui.cjs",
+    "test:notes": "esbuild scripts/test-note-images.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-notes.cjs --external:pdfjs-dist --external:@napi-rs/canvas --external:@napi-rs/canvas-* --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-notes.cjs",
+    "test:cover": "node scripts/make-test-pdf.cjs && tsx scripts/test-cover.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^0.1.100",
     "fast-xml-parser": "^4.5.1",
     "jszip": "^3.10.1"
   },

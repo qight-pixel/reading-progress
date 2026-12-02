@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto'
 import { store } from './store'
 import { createBook, createPaperBook, createWebBook, formatOf } from './book'
 import { parseBook } from './parser'
-import { openWithReader, readerSupports } from './opener'
+import { openWithSystem } from './opener'
 import { fetchWebMeta } from './web-meta'
 import { readCover, removeCover, saveCover } from './covers'
 import {
@@ -22,7 +22,6 @@ import {
   setCompact
 } from './window'
 import type { BookMeta, Chapter, Note, NotePosition, ProgressRecord, ReadingStatus, Tag } from '../shared/types'
-import type { ReaderKind } from '../shared/api'
 
 const TAG_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#ff453a', '#bf5af2', '#64d2ff', '#ff375f']
 
@@ -258,9 +257,12 @@ export function registerIpc(): void {
   }
 
   /**
-   * 归一化图片列表：data URL 落盘成缓存文件，只留 file:// 路径。
+   * 归一化图片列表：data URL 落盘成缓存文件，只留相对路径。
    * 渲染层读到的图片是 data URL（为了直接显示），
    * 如果原样存回 JSON 会让数据文件膨胀到几 MB。
+   *
+   * 存相对路径（相对于数据目录）而不是绝对路径，
+   * 这样数据目录整个拷到别的电脑也能用。
    */
   function normalizeImages(images?: string[]): string[] | undefined {
     if (!images) return undefined
@@ -391,7 +393,7 @@ export function registerIpc(): void {
   })
 
   // ---- 笔记图片 ----
-  /** 从硬盘选图片，拷贝到缓存目录，返回 file:// 路径列表 */
+  /** 从硬盘选图片，拷贝到缓存目录，返回相对路径列表 */
   ipcMain.handle('notes:pickImages', async (_e): Promise<string[]> => {
     const result = await dialog.showOpenDialog({
       title: '选择图片',
@@ -403,7 +405,7 @@ export function registerIpc(): void {
   })
 
   /**
-   * 保存粘贴进来的图片（data URL），返回 file:// 路径。
+   * 保存粘贴进来的图片（data URL），返回相对路径。
    * 渲染层拿到剪贴板或拖拽文件里的图片数据后调用这里。
    */
   ipcMain.handle('notes:saveImage', (_e, dataUrl: string): string => {
@@ -489,15 +491,17 @@ export function registerIpc(): void {
   })
 
   // ---- 用外部阅读器打开 ----
-  ipcMain.handle('open:withReader', async (_e, id: string, reader: ReaderKind) => {
+  /**
+   * 用系统默认程序打开文件。
+   * 和在访达 / 资源管理器里双击文件的行为一致，
+   * 用户把某类型关联到 WPS，这里就用 WPS 打开。
+   */
+  ipcMain.handle('open:withSystem', async (_e, id: string) => {
     const book = requireBook(id)
     if (!book.filePath) {
       throw new Error('这个条目没有本地文件，请用「打开网页」')
     }
-    if (!readerSupports(reader, book.filePath)) {
-      throw new Error(`${reader} 不支持这个文件类型`)
-    }
-    await openWithReader(book.filePath, reader)
+    await openWithSystem(book.filePath)
     // 打开即视为「开始阅读」，更新最后阅读时间
     store.mutate((data) => {
       const b = data.books.find((x) => x.id === id)
@@ -527,6 +531,9 @@ export function registerIpc(): void {
    * "No handler registered" 那种看不懂的错。
    */
   ipcMain.handle('app:version', () => app.getVersion())
+
+  /** 宿主平台，渲染层用来适配「访达 / 资源管理器」这类文案 */
+  ipcMain.handle('app:platform', () => process.platform)
 
   /**
    * 复制文本到系统剪贴板。
@@ -579,7 +586,7 @@ async function downloadImage(url: string): Promise<string | null> {
           timeout: 15000,
           headers: {
             'User-Agent':
-              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
           }
         },
         (res) => {

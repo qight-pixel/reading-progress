@@ -65,6 +65,19 @@ select {
   height: 28px;
 }
 
+/*
+ * Windows：标题栏按钮浮在内容右上角，要给它们留出位置，
+ * 否则右上角的按钮会被系统的最小化/最大化/关闭盖住。
+ */
+body.platform-win32 .titlebar-drag {
+  height: 36px;
+}
+
+body.platform-win32 .titlebar-content {
+  /* 右边留出系统按钮的宽度（约 140px） */
+  padding-right: 152px;
+}
+
 .titlebar-content {
   display: flex;
   align-items: center;

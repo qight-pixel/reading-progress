@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'path'
 import type { AppData, Book, Note } from '../shared/types'
 import { migrateProgress } from '../shared/progress'
+import { toStoredPath } from './paths'
 
 // v6: 新增 kind 字段（电子书 / 纸质书 / 网课）
-const DATA_VERSION = 6
+// v7: 图片/封面路径从 file:// 绝对路径改成相对数据目录的相对路径
+const DATA_VERSION = 7
 
 function emptyData(): AppData {
   return { version: DATA_VERSION, books: [], tags: [], tagOrder: [], notesBookOrder: [] }
@@ -23,9 +25,25 @@ function migrateNote(raw: any): Note {
     updatedAt: raw?.updatedAt ?? raw?.createdAt ?? new Date().toISOString(),
     chapterIndex: typeof raw?.chapterIndex === 'number' ? raw.chapterIndex : -1,
     chapterTitle: raw?.chapterTitle,
-    images: Array.isArray(raw?.images) ? raw.images : undefined,
+    images: Array.isArray(raw?.images) ? raw.images.map(migratePath) : undefined,
     sortOrder: typeof raw?.sortOrder === 'number' ? raw.sortOrder : undefined
   }
+}
+
+/**
+ * 把老的 file:// 绝对路径改成相对数据目录的相对路径。
+ *
+ * 为什么要改：绝对路径里带着用户名和系统目录，
+ * 换台电脑（比如从 macOS 搬到 Windows）就全废了。
+ * 相对路径只要数据目录在，图片就能找到。
+ *
+ * 不在数据目录里的路径原样保留。
+ */
+function migratePath(p: string): string {
+  if (typeof p !== 'string' || !p) return p
+  if (!p.startsWith('file://')) return p
+  const abs = decodeURIComponent(p.replace(/^file:\/\//, ''))
+  return toStoredPath(abs)
 }
 
 /**
@@ -45,7 +63,9 @@ function migrate(raw: any): AppData {
     progress: migrateProgress(b?.progress, b?.meta?.totalPages),
     notes: Array.isArray(b?.notes) ? b.notes.map(migrateNote) : [],
     tagIds: Array.isArray(b?.tagIds) ? b.tagIds : [],
-    lastNotePosition: b?.lastNotePosition ?? undefined
+    lastNotePosition: b?.lastNotePosition ?? undefined,
+    // 封面路径也一并从 file:// 转成相对路径
+    cover: typeof b?.cover === 'string' ? migratePath(b.cover) : b?.cover
   }))
 
   const tags = Array.isArray(raw.tags) ? raw.tags : []

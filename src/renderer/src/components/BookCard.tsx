@@ -2,25 +2,19 @@ import { useState } from 'react'
 import type { Book, Tag } from '../../../shared/types'
 import { KIND_LABELS, STATUS_COLORS, STATUS_LABELS } from '../../../shared/types'
 import { currentChapterName, resolvePercent } from '../../../shared/progress'
-import type { ReaderKind } from '../../../shared/api'
 
 interface Props {
   book: Book
   tags: Tag[]
   selected: boolean
   onSelect: () => void
-  onOpen: (reader: ReaderKind) => void
+  /** 用系统默认程序打开文件 */
+  onOpen: () => void
   /** 网课：打开网页 */
   onOpenUrl: () => void
   /** 从书架移除这本书 */
   onRemove: () => void
 }
-
-const READER_OPTIONS: { kind: ReaderKind; label: string }[] = [
-  { kind: 'books', label: 'Apple Books' },
-  { kind: 'wps', label: 'WPS' },
-  { kind: 'preview', label: '预览' }
-]
 
 export function BookCard({
   book,
@@ -31,7 +25,6 @@ export function BookCard({
   onOpenUrl,
   onRemove
 }: Props) {
-  const [menuOpen, setMenuOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const bookTags = tags.filter((t) => book.tagIds.includes(t.id))
   const percent = resolvePercent(book.progress, book.meta.totalPages)
@@ -142,27 +135,13 @@ export function BookCard({
             打开网页
           </button>
         ) : book.kind === 'paper' ? null : (
-          <>
-            <button className="btn btn-sm" onClick={() => setMenuOpen((v) => !v)}>
-              打开
-            </button>
-            {menuOpen && (
-              <div className="menu" onMouseLeave={() => setMenuOpen(false)}>
-                {READER_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.kind}
-                    className="menu-item"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onOpen(opt.kind)
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
+          <button
+            className="btn btn-sm"
+            onClick={onOpen}
+            title="用系统默认程序打开（和双击文件一样）"
+          >
+            打开
+          </button>
         )}
       </div>
     </div>

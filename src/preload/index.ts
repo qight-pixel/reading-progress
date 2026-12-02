@@ -40,12 +40,13 @@ const api: ReadingApi = {
     pickFile: () => ipcRenderer.invoke('meta:pickFile')
   },
   open: {
-    withReader: (id, reader) => ipcRenderer.invoke('open:withReader', id, reader)
+    withSystem: (id) => ipcRenderer.invoke('open:withSystem', id)
   },
   app: {
     exportData: () => ipcRenderer.invoke('app:exportData'),
     version: () => ipcRenderer.invoke('app:version'),
-    copyText: (text: string) => ipcRenderer.invoke('app:copyText', text)
+    copyText: (text: string) => ipcRenderer.invoke('app:copyText', text),
+    platform: () => ipcRenderer.invoke('app:platform')
   },
   window: {
     getState: () => ipcRenderer.invoke('window:getState'),

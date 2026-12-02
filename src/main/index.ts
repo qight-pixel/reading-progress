@@ -5,6 +5,8 @@ import { NORMAL_WIDTH } from './window'
 
 let mainWindow: BrowserWindow | null = null
 
+const isMac = process.platform === 'darwin'
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: NORMAL_WIDTH,
@@ -13,7 +15,18 @@ function createWindow(): void {
     minHeight: 600,
     show: false,
     title: '学习/阅读进度追踪',
-    titleBarStyle: 'hiddenInset',
+    // macOS：隐藏标题栏 + 红绿灯内嵌到内容里
+    // Windows：隐藏标题栏，用系统原生的最小化/最大化/关闭按钮浮在右上角
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    ...(isMac
+      ? {}
+      : {
+          titleBarOverlay: {
+            color: '#1c1c1e',
+            symbolColor: '#ffffff',
+            height: 36
+          }
+        }),
     backgroundColor: '#1c1c1e',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

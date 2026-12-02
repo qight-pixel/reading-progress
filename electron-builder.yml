@@ -8,8 +8,25 @@ files:
   - package.json
   - scripts/PDFCover.swift
 extraResources:
+  # macOS 用的原生 PDF 渲染器（Windows 走 pdfjs）
   - from: scripts/PDFCover.swift
     to: scripts/PDFCover.swift
+  # pdfjs 的标准字体和 CMap。
+  # 这些是数据文件，bundler 不会打进 JS，必须单独拷出来，
+  # 否则 Windows 上 PDF 封面里的文字全是空白的。
+  - from: node_modules/pdfjs-dist/standard_fonts
+    to: pdfjs/standard_fonts
+  - from: node_modules/pdfjs-dist/cmaps
+    to: pdfjs/cmaps
+  # @napi-rs/canvas 的原生二进制。
+  # 它按平台拆成了独立的 optional dependency，
+  # electron-builder 只会带上「构建机当前平台」的那一份，
+  # 所以跨平台打包时要把目标平台的那份塞进 asar 里的 node_modules
+  # （require 是按包名找的，路径必须对得上）。
+  - from: node_modules/@napi-rs/canvas-win32-x64-msvc
+    to: node_modules/@napi-rs/canvas-win32-x64-msvc
+  - from: node_modules/@napi-rs/canvas-win32-arm64-msvc
+    to: node_modules/@napi-rs/canvas-win32-arm64-msvc
 mac:
   category: public.app-category.books
   icon: build/icon.png
@@ -18,3 +35,18 @@ mac:
     - zip
 dmg:
   artifactName: ${productName}-${version}.${ext}
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 阅读进度记录
+  artifactName: ${productName}-${version}-setup.${ext}
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}

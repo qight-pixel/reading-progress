@@ -215,6 +215,22 @@ export default function App() {
     [showToast]
   )
 
+  /**
+   * 用系统默认程序打开电子书文件。
+   * 和在访达 / 资源管理器里双击文件的行为一致。
+   */
+  const handleOpen = useCallback(
+    async (id: string) => {
+      try {
+        await window.api.open.withSystem(id)
+        await refresh()
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '打开失败')
+      }
+    },
+    [refresh, showToast]
+  )
+
   const handleRemove = useCallback(
     async (id: string) => {
       await window.api.books.remove(id)
@@ -468,15 +484,7 @@ export default function App() {
                   }}
                   onRemove={() => handleRemove(book.id)}
                   onOpenUrl={() => void handleOpenUrl(book.id)}
-                  onOpen={async (reader) => {
-                    try {
-                      await window.api.open.withReader(book.id, reader)
-                      showToast(`已用 ${reader} 打开`)
-                      await refresh()
-                    } catch (err) {
-                      showToast(err instanceof Error ? err.message : '打开失败')
-                    }
-                  }}
+                  onOpen={() => void handleOpen(book.id)}
                 />
               ))}
             </div>
@@ -498,15 +506,7 @@ export default function App() {
             onOpenNotes={() => setNotesBookId(selected.id)}
             compact={compact}
             onOpenUrl={() => void handleOpenUrl(selected.id)}
-            onOpen={async (reader) => {
-              try {
-                await window.api.open.withReader(selected.id, reader)
-                showToast(`已用 ${reader} 打开`)
-                await refresh()
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : '打开失败')
-              }
-            }}
+            onOpen={() => void handleOpen(selected.id)}
           />
         )}
       </div>

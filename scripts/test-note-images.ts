@@ -32,8 +32,10 @@ async function main(): Promise<void> {
   writeFileSync(pngPath, Buffer.from(pngBase64, 'base64'))
 
   const saved = saveNoteImage(pngPath)
-  assert(saved.startsWith('file://'), `图片存到缓存: ${saved}`)
-  assert(existsSync(saved.replace('file://', '')), '缓存文件已落盘')
+  assert(saved.startsWith('note-images/'), `图片存到缓存: ${saved}`)
+  // 相对路径要拼回数据目录才对得上实际文件
+  const savedAbs = join(app.getPath('userData'), saved)
+  assert(existsSync(savedAbs), '缓存文件已落盘')
 
   const readBack = readNoteImage(saved)
   assert(!!readBack?.startsWith('data:image/png;base64,'), '能读回 data URL')
@@ -82,7 +84,7 @@ async function main(): Promise<void> {
   })
   const note = store.get().books.find((x) => x.id === bookId)!.notes[0]
   assert(note.images?.length === 1, '笔记里存了图片')
-  assert(note.images![0].startsWith('file://'), '存的是缓存路径而不是 data URL')
+  assert(note.images![0].startsWith('note-images/'), '存的是相对缓存路径而不是 data URL')
 
   // 数据文件里不能塞 data URL
   const dataFile = join(app.getPath('userData'), 'data', 'library.json')

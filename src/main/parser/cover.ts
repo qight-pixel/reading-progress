@@ -121,8 +121,12 @@ export async function extractEpubCover(filePath: string): Promise<string | undef
 
 /**
  * 用 macOS qlmanage 为任意文件生成缩略图（PDF / EPUB 通用兜底）。
+ *
+ * 只有 macOS 有 qlmanage，其它平台直接返回 undefined，
+ * 由调用方走各自的降级路径（pdfjs 渲染 / EPUB 内嵌封面）。
  */
 export async function extractQuickLookCover(filePath: string): Promise<string | undefined> {
+  if (process.platform !== 'darwin') return undefined
   const { execFile } = await import('child_process')
   const { mkdtempSync, readFileSync, existsSync, readdirSync, rmSync } = await import('fs')
   const { tmpdir } = await import('os')

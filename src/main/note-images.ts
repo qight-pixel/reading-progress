@@ -2,10 +2,14 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
+import { resolveStoredPath, toStoredPath } from './paths'
 
 /**
- * 笔记图片的缓存目录：~/Library/Application Support/reading-progress/note-images
+ * 笔记图片的缓存目录：<userData>/note-images
  * 图片以文件形式存放，避免把几 MB 的 base64 塞进 JSON 数据文件。
+ *
+ * 存的是相对于 userData 的路径（如 note-images/abc.png），
+ * 这样数据目录整个拷到别的电脑也能用。
  */
 
 /** 缓存目录 */
@@ -14,7 +18,7 @@ export function noteImagesDir(): string {
 }
 
 /**
- * 把图片文件保存到缓存目录，返回可给 <img> 用的 file:// 路径。
+ * 把图片文件保存到缓存目录，返回可给 <img> 用的相对路径。
  * 用内容哈希做文件名：同一张图只会存一份，
  * 编辑笔记时反复提交同一张图不会产生重复文件。
  */
@@ -26,11 +30,11 @@ export function saveNoteImage(sourcePath: string): string {
   const target = join(dir, hashName(buf, extOf(sourcePath)))
   // 已存在就不用再写一遍
   if (!existsSync(target)) writeFileSync(target, buf)
-  return `file://${target}`
+  return toStoredPath(target)
 }
 
 /**
- * 保存一段 base64 数据（粘贴进来的图片），返回 file:// 路径。
+ * 保存一段 base64 数据（粘贴进来的图片），返回相对路径。
  * dataUrl 形如 data:image/png;base64,xxxx
  */
 export function saveNoteImageFromDataUrl(dataUrl: string): string {
@@ -42,13 +46,12 @@ export function saveNoteImageFromDataUrl(dataUrl: string): string {
   const buf = Buffer.from(m[2], 'base64')
   const target = join(dir, hashName(buf, extFromMime(m[1])))
   if (!existsSync(target)) writeFileSync(target, buf)
-  return `file://${target}`
+  return toStoredPath(target)
 }
 
 /** 读取缓存的图片，转成 data URL 给渲染层显示 */
 export function readNoteImage(storedPath: string): string | undefined {
-  if (!storedPath.startsWith('file://')) return undefined
-  const path = storedPath.replace('file://', '')
+  const path = resolveStoredPath(storedPath)
   try {
     if (!existsSync(path)) return undefined
     const buf = readFileSync(path)
@@ -61,8 +64,7 @@ export function readNoteImage(storedPath: string): string | undefined {
 
 /** 删除缓存的图片（笔记被删时调用） */
 export function removeNoteImage(storedPath: string): void {
-  if (!storedPath.startsWith('file://')) return
-  const path = storedPath.replace('file://', '')
+  const path = resolveStoredPath(storedPath)
   try {
     if (existsSync(path)) unlinkSync(path)
   } catch {
