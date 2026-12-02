@@ -66,6 +66,17 @@ export async function parsePdf(filePath: string): Promise<ParsedMeta> {
     disableFontFace: true,
     isEvalSupported: false,
     useSystemFonts: false,
+    // worker 关掉，全部在主线程跑。
+    //
+    // 踩过的坑（Windows 上封面全是空白方块）：
+    // pdfjs 默认开 worker，而 canvas 对象没法结构化克隆传输。
+    // 连续两次 getDocument 时第二次会抛
+    // "Cannot transfer object of unsupported type."，
+    // 渲染封面那一步就静默退化，画出一张纯白小图。
+    //
+    // parsePdf() 和 renderPdfCover() 正好是连续两次调用，
+    // 所以这里必须关掉 worker。
+    worker: null,
     // 指定字体路径，Windows 打包后也能正常解析带字体的 PDF
     standardFontDataUrl: dirs.fonts + '/',
     cMapUrl: dirs.cmaps + '/',

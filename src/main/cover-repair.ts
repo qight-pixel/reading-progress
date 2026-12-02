@@ -6,6 +6,7 @@ import { parseBook } from './parser'
 import { readCover, saveCover } from './covers'
 import { logLine } from './logger'
 import { resolveStoredPath } from './paths'
+import { isBlankCanvas } from './parser/pdf-cover-pdfjs'
 
 /**
  * 启动时修复缺失的封面。
@@ -30,6 +31,27 @@ function coverMissing(book: Book): boolean {
 }
 
 /**
+ * 判断封面是不是「坏图」。
+ *
+ * 除了文件缺失，还有一种情况：文件在，但内容是空白页。
+ * 踩过的坑：canvas 加载失败时 pdfjs 不报错，
+ * 只是渲染出一张纯白的小图（实测 647 字节）。
+ * 这种封面存着没用，界面上显示成灰色方块，比没有还难看。
+ */
+async function isBrokenCover(book: Book): Promise<boolean> {
+  if (!book.cover) return true
+  const dataUrl = readCover(book.cover)
+  if (!dataUrl) return true
+
+  // data URL 转回 buffer
+  const m = /^data:image\/[a-zA-Z0-9.+-]+;base64,(.*)$/s.exec(dataUrl)
+  if (!m) return true
+  const buf = Buffer.from(m[1], 'base64')
+
+  return isBlankCanvas(buf)
+}
+
+/**
  * 扫描并补全缺失的封面。
  *
  * 返回修复了多少本。调用方不用等它完成 ——
@@ -49,23 +71,31 @@ export async function repairMissingCovers(): Promise<number> {
     const abs = resolveStoredPath(b.cover)
     const exists = existsSync(abs)
     const size = exists ? statSync(abs).size : 0
+    const blank = exists && (await isBrokenCover(b))
     logLine(
-      `[cover] 「${b.meta.title}」封面路径=${b.cover} 绝对路径=${abs} 存在=${exists} 大小=${size}`
+      `[cover] 「${b.meta.title}」封面路径=${b.cover} 绝对路径=${abs} 存在=${exists} 大小=${size}${blank ? ' 是空白图' : ''}`
     )
   }
 
   // 只处理有本地文件的电子书
-  const candidates = allBooks
-    .filter((b) => b.kind === 'ebook' && b.filePath && existsSync(b.filePath))
-    .filter(coverMissing)
-    .slice(0, MAX_REPAIR)
+  // 两种都要补：文件缺失的，和文件在但是空白图的
+  const withFiles = allBooks.filter(
+    (b) => b.kind === 'ebook' && b.filePath && existsSync(b.filePath)
+  )
+  const candidates: Book[] = []
+  for (const b of withFiles) {
+    if (coverMissing(b) || (await isBrokenCover(b))) {
+      candidates.push(b)
+      if (candidates.length >= MAX_REPAIR) break
+    }
+  }
 
   if (candidates.length === 0) {
-    logLine(`[cover] 扫描完成，${store.get().books.length} 本书里没有缺封面的`)
+    logLine(`[cover] 扫描完成，${allBooks.length} 本书里没有缺封面/坏封面的`)
     return 0
   }
 
-  logLine(`[cover] 发现 ${candidates.length} 本缺封面，开始补全`)
+  logLine(`[cover] 发现 ${candidates.length} 本缺封面或封面是空白，开始补全`)
 
   let fixed = 0
   for (const book of candidates) {
