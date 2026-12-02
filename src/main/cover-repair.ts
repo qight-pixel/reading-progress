@@ -1,9 +1,11 @@
-import { existsSync } from 'fs'
+import { existsSync, statSync } from 'fs'
 import { app } from 'electron'
 import type { Book } from '../shared/types'
 import { store } from './store'
 import { parseBook } from './parser'
 import { readCover, saveCover } from './covers'
+import { logLine } from './logger'
+import { resolveStoredPath } from './paths'
 
 /**
  * 启动时修复缺失的封面。
@@ -34,24 +36,45 @@ function coverMissing(book: Book): boolean {
  * 它是后台异步跑的，补完刷新一下列表就能看到。
  */
 export async function repairMissingCovers(): Promise<number> {
+  const allBooks = store.get().books
+  logLine(`[cover] 开始扫描，共 ${allBooks.length} 本书`)
+
+  // 逐本记下封面状态，方便定位问题
+  for (const b of allBooks) {
+    if (b.kind !== 'ebook') continue
+    if (!b.cover) {
+      logLine(`[cover] 「${b.meta.title}」没有封面记录`)
+      continue
+    }
+    const abs = resolveStoredPath(b.cover)
+    const exists = existsSync(abs)
+    const size = exists ? statSync(abs).size : 0
+    logLine(
+      `[cover] 「${b.meta.title}」封面路径=${b.cover} 绝对路径=${abs} 存在=${exists} 大小=${size}`
+    )
+  }
+
   // 只处理有本地文件的电子书
-  const candidates = store
-    .get()
-    .books.filter((b) => b.kind === 'ebook' && b.filePath && existsSync(b.filePath))
+  const candidates = allBooks
+    .filter((b) => b.kind === 'ebook' && b.filePath && existsSync(b.filePath))
     .filter(coverMissing)
     .slice(0, MAX_REPAIR)
 
-  if (candidates.length === 0) return 0
+  if (candidates.length === 0) {
+    logLine(`[cover] 扫描完成，${store.get().books.length} 本书里没有缺封面的`)
+    return 0
+  }
 
-  console.log(`[cover] 发现 ${candidates.length} 本缺封面，开始补全`)
+  logLine(`[cover] 发现 ${candidates.length} 本缺封面，开始补全`)
 
   let fixed = 0
   for (const book of candidates) {
     try {
+      logLine(`[cover] 正在补「${book.meta.title}」，原文件：${book.filePath}`)
       // 重新解析原文件拿封面
       const parsed = await parseBook(book.filePath!)
       if (!parsed.cover?.startsWith('data:')) {
-        console.log(`[cover] 「${book.meta.title}」没能提取出封面`)
+        logLine(`[cover] 「${book.meta.title}」没能提取出封面`)
         continue
       }
       const saved = await saveCover(book.filePath!, parsed.cover)
@@ -63,14 +86,14 @@ export async function repairMissingCovers(): Promise<number> {
         }
       })
       fixed++
-      console.log(`[cover] 已补上「${book.meta.title}」的封面`)
+      logLine(`[cover] 已补上「${book.meta.title}」的封面`)
     } catch (err) {
-      console.error(`[cover] 补封面失败「${book.meta.title}」:`, err)
+      logLine(`[cover] 补封面失败「${book.meta.title}」: ${err instanceof Error ? err.stack : String(err)}`)
     }
   }
 
   if (fixed > 0) {
-    console.log(`[cover] 补全完成，修了 ${fixed} 本`)
+    logLine(`[cover] 补全完成，修了 ${fixed} 本`)
   }
   return fixed
 }

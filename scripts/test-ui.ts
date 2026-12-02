@@ -45,13 +45,30 @@ app.whenReady().then(async () => {
 
   // 造一本假书（带 100 页、3 个章节），避免依赖真实文件
   const { store } = await import('../src/main/store')
+  const { saveCover } = await import('../src/main/covers')
   const now = new Date().toISOString()
+
+  // 给第一本书造一张真的封面图。
+  // 之前测试里的书都没有封面，封面相关的 bug 根本测不出来
+  // （渲染层拿不到封面时走的是占位符分支，不走 <img> 分支）。
+  const { createCanvas } = await import('@napi-rs/canvas')
+  const canvas = createCanvas(300, 400)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#2c5aa0'
+  ctx.fillRect(0, 0, 300, 400)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 40px sans-serif'
+  ctx.fillText('测试封面', 60, 200)
+  const testCoverDataUrl = `data:image/png;base64,${canvas.toBuffer('image/png').toString('base64')}`
+  const testCoverPath = await saveCover('/tmp/fake.pdf', testCoverDataUrl)
+
   store.mutate((d) => {
     d.books.push({
       id: 'ui-test-book',
       kind: 'ebook',
       filePath: '/tmp/fake.pdf',
       format: 'pdf',
+      cover: testCoverPath,
       meta: {
         title: '测试之书',
         author: '测试作者',
@@ -818,14 +835,32 @@ app.whenReady().then(async () => {
     `所有封面都是能显示的 data URL${coverIssues.length ? '：' + coverIssues.join('; ') : ''}`
   )
 
-  // 渲染出来的封面也不能是坏图
+  // 渲染出来的封面也不能是坏图。
+  // 注意：详情面板是盖在书架网格上的，网格还在 DOM 里，
+  // 所以不用关详情（关掉会把「汇总查看」按钮也带走）。
   const brokenImgs = await js<number>(`
     (() => {
-      return [...document.querySelectorAll('.book-card .cover img')]
+      // 封面 img 自己的 class 就是 cover（不是包在 .cover img 里）
+      return [...document.querySelectorAll('.book-card img.cover')]
         .filter(img => img.naturalWidth === 0).length;
     })()
   `)
   assert(brokenImgs === 0, `卡片上没有坏掉的封面图（${brokenImgs} 个）`)
+
+  // 有封面的书，<img> 必须真的显示出图（naturalWidth > 0）
+  const coverRendered = await js<{ total: number; ok: number }>(`
+    (() => {
+      const imgs = [...document.querySelectorAll('.book-card img.cover')];
+      return {
+        total: imgs.length,
+        ok: imgs.filter(img => img.naturalWidth > 0).length
+      };
+    })()
+  `)
+  assert(
+    coverRendered.total > 0 && coverRendered.ok === coverRendered.total,
+    `封面真的渲染出来了（${coverRendered.ok}/${coverRendered.total}）`
+  )
 
   const openSummary = await js<boolean>(`
     (() => {
@@ -1305,7 +1340,7 @@ app.whenReady().then(async () => {
   // 没有封面，显示占位符（不能是坏图）
   const txtCoverBroken = await js<boolean>(`
     (() => {
-      const img = document.querySelector('.detail-cover img, .cover img');
+      const img = document.querySelector('.detail-cover img, img.detail-cover');
       return !!img && img.naturalWidth === 0;
     })()
   `)

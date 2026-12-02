@@ -4,6 +4,7 @@ import { join } from 'path'
 import { app } from 'electron'
 import { resolveStoredPath, toStoredPath } from './paths'
 import { downscaleCover } from './image-resize'
+import { logLine } from './logger'
 
 /**
  * 封面缓存目录：<userData>/covers
@@ -44,7 +45,9 @@ export async function saveCover(key: string, dataUrl: string): Promise<string> {
   const target = join(dir, cacheName(key))
   const scaled = await downscaleCover(dataUrl)
   writeFileSync(target, scaled, 'utf-8')
-  return toStoredPath(target)
+  const stored = toStoredPath(target)
+  logLine(`[cover] 已保存封面 ${stored}（${Math.round(scaled.length / 1024)}KB）`)
+  return stored
 }
 
 /** 读取缓存的封面 */

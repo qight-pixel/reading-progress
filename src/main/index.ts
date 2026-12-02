@@ -3,6 +3,7 @@ import { join } from 'path'
 import { registerIpc } from './ipc'
 import { NORMAL_WIDTH } from './window'
 import { scheduleCoverRepair } from './cover-repair'
+import { logLine } from './logger'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -55,6 +56,11 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  logLine(`--- 应用启动 ---`)
+  logLine(`平台：${process.platform} ${process.arch}`)
+  logLine(`版本：${app.getVersion()}`)
+  logLine(`数据目录：${app.getPath('userData')}`)
+
   registerIpc()
   createWindow()
 

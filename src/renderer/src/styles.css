@@ -171,6 +171,13 @@ body.platform-win32 .titlebar-content {
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.sidebar-footer .btn {
+  flex: 1;
 }
 
 .content {

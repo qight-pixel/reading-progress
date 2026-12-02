@@ -1,5 +1,6 @@
 import { ipcMain, dialog, shell, clipboard, BrowserWindow } from 'electron'
 import { writeFile } from 'fs/promises'
+import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
 import { randomUUID } from 'crypto'
@@ -500,6 +501,19 @@ export function registerIpc(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
+  })
+
+  // ---- 日志 ----
+  /**
+   * 打开日志文件夹。
+   * 打包成 exe 之后没有控制台，出问题时用户靠这个找到日志。
+   */
+  ipcMain.handle('log:openFolder', async () => {
+    const dir = join(app.getPath('userData'), 'logs')
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    const err = await shell.openPath(dir)
+    if (err) throw new Error(err)
+    return dir
   })
 
   // ---- 用外部阅读器打开 ----

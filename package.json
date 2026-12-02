@@ -25,7 +25,8 @@
     "test:notes": "esbuild scripts/test-note-images.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-notes.cjs --external:pdfjs-dist --external:@napi-rs/canvas --external:@napi-rs/canvas-* --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-notes.cjs",
     "test:cover": "node scripts/make-test-pdf.cjs && tsx scripts/test-cover.ts",
     "test:txt": "tsx scripts/test-txt.ts",
-    "test:cover-scale": "tsx scripts/test-cover-scale.ts"
+    "test:cover-scale": "tsx scripts/test-cover-scale.ts",
+    "test:log": "esbuild scripts/test-log.ts --bundle --platform=node --format=cjs --target=node20 --outfile=scripts/.tmp-log.cjs --external:@napi-rs/canvas --alias:electron=./scripts/electron-stub.ts && node scripts/.tmp-log.cjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",

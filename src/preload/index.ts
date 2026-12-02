@@ -42,6 +42,9 @@ const api: ReadingApi = {
   open: {
     withSystem: (id) => ipcRenderer.invoke('open:withSystem', id)
   },
+  log: {
+    openFolder: () => ipcRenderer.invoke('log:openFolder')
+  },
   app: {
     exportData: () => ipcRenderer.invoke('app:exportData'),
     version: () => ipcRenderer.invoke('app:version'),

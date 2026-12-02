@@ -3,6 +3,7 @@ import { basename } from 'path'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
 import type { ParsedMeta } from '../../shared/types'
+import { logLine } from '../logger'
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -115,6 +116,7 @@ export async function extractEpubCover(filePath: string): Promise<string | undef
     return `data:${mime};base64,${content.toString('base64')}`
   } catch (err) {
     console.error('[cover] EPUB 封面提取失败:', err)
+    logLine(`[cover] EPUB 封面提取失败 ${filePath}: ${err instanceof Error ? err.message : String(err)}`)
     return undefined
   }
 }

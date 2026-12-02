@@ -83,6 +83,10 @@ export interface ReadingApi {
     /** 用系统默认程序打开文件（和双击文件的行为一致） */
     withSystem(id: string): Promise<void>
   }
+  log: {
+    /** 打开日志文件夹（打包后没有控制台，出问题看日志用） */
+    openFolder(): Promise<string>
+  }
   app: {
     exportData(): Promise<string | null>
     /** 主进程版本号。渲染层用来发现「跑的是旧版本」 */
