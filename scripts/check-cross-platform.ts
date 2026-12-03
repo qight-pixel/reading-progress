@@ -94,7 +94,13 @@ function main(): void {
   console.log(`扫描 ${files.length} 个文件…\n`)
 
   for (const file of files) {
-    const rel = relative(SRC, file)
+    // 统一成 / 分隔。
+    //
+    // 踩过的坑（CI 在 Windows 上直接失败）：
+    // path.relative 在 Windows 上返回的是反斜杠（main\parser\cover.ts），
+    // 而下面 allowIn / allowFiles 里写的是正斜杠（main/parser/cover.ts），
+    // 于是白名单永远匹配不上，检查会误报一堆问题。
+    const rel = relative(SRC, file).split(/[\\/]/).join('/')
     const content = readFileSync(file, 'utf-8')
     const lines = content.split('\n')
 
