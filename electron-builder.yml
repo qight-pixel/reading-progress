@@ -46,6 +46,9 @@ extraResources:
     to: node_modules/@napi-rs/canvas-win32-arm64-msvc
   - from: node_modules/@napi-rs/canvas-darwin-arm64
     to: node_modules/@napi-rs/canvas-darwin-arm64
+  # Intel Mac 也要。漏了这份的话，Intel 用户装完 PDF 封面提不出来。
+  - from: node_modules/@napi-rs/canvas-darwin-x64
+    to: node_modules/@napi-rs/canvas-darwin-x64
 # .node 原生模块必须放在 asar 外面才能被加载。
 # （放在 asar 里 Node 没法 dlopen。）
 asarUnpack:
