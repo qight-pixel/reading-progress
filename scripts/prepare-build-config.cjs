@@ -53,15 +53,36 @@ const lines = original.split('\n')
 const out = []
 let inExtraResources = false
 
+// extraResources 里每一项是两行：
+//   - from: xxx
+//     to: yyy
+// 注释掉的时候必须把两行都带上，
+// 只注释 - from 那行的话会留下一个孤立的 to:，
+// 跟下一项的 to: 撞成「duplicated mapping key」。
+let skipTo = false
+
 for (const line of lines) {
   // 顶层键（不带缩进）出现时，说明离开 extraResources 了
   if (/^[a-zA-Z]/.test(line) && line.trim()) {
     inExtraResources = line.startsWith('extraResources:')
+    skipTo = false
     out.push(line)
     continue
   }
 
   if (!inExtraResources) {
+    out.push(line)
+    continue
+  }
+
+  // 上一项被跳过了，它的 to: 也要一起注释掉
+  if (skipTo) {
+    skipTo = false
+    if (/^\s*to:/.test(line)) {
+      out.push('#' + line)
+      continue
+    }
+    // 不是 to: 行（说明上一项本来就没写 to:），正常输出
     out.push(line)
     continue
   }
@@ -73,8 +94,9 @@ for (const line of lines) {
     if (available.includes(pkg)) {
       out.push(line)
     } else {
-      // 本机没装这个平台的包，注释掉（electron-builder 会跳过注释）
+      // 本机没装这个平台的包，整个条目注释掉
       out.push(`${m[1]}# 本机没装这个平台，跳过：${m[2]}`)
+      skipTo = true
     }
     continue
   }
