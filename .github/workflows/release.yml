@@ -172,11 +172,11 @@ jobs:
           body: |
             ## 下载说明
 
-            | 系统 | 芯片 | 下载 |
-            | --- | --- | --- |
-            | macOS | Apple Silicon (M 系列) | `*-arm64.dmg` |
-            | macOS | Intel | `*-x64.dmg` |
-            | Windows | x64 (绝大多数 PC) | `*-setup.exe`（安装版）/ `*-portable.exe`（免安装） |
+| 系统 | 芯片 | 下载 |
+| --- | --- | --- |
+| macOS | Apple Silicon (M 系列) | `ReadingProgress-*-arm64.dmg` |
+| macOS | Intel | `ReadingProgress-*-x64.dmg` |
+| Windows | x64 (绝大多数 PC) | `ReadingProgress-*-setup.exe`（安装版）/ `ReadingProgress-*-portable.exe`（免安装） |
 
             > macOS 用户请下载对应芯片的版本，下载错了会提示「无法打开，因为无法验证开发者」。
 

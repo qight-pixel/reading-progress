@@ -14,10 +14,12 @@
 
 | 系统 | 芯片 | 文件 | 说明 |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon（M 系列） | `*-arm64.dmg` | 拖到「应用程序」里即可 |
-| macOS | Intel | `*-x64.dmg` | 拖到「应用程序」里即可 |
-| Windows | x64（绝大多数 PC） | `*-setup.exe` | 双击安装 |
-| Windows | x64 | `*-portable.exe` | 免安装，双击即用 |
+| macOS | Apple Silicon（M 系列） | `ReadingProgress-*-arm64.dmg` | 拖到「应用程序」里即可 |
+| macOS | Intel | `ReadingProgress-*-x64.dmg` | 拖到「应用程序」里即可 |
+| Windows | x64（绝大多数 PC） | `ReadingProgress-*-setup.exe` | 双击安装 |
+| Windows | x64 | `ReadingProgress-*-portable.exe` | 免安装，双击即用 |
+
+> macOS 用户也可以下 `.zip` 版本，解压后把 `阅读进度记录.app` 拖到「应用程序」即可。
 
 **怎么确认自己的芯片？**
 - macOS：左上角  → 关于本机，看「芯片」那一行。写着 Apple M1/M2/M3/M4 就是 arm64，写着 Intel 就是 x64。
@@ -151,8 +153,8 @@ npm run dist:win-x64     # Windows x64（安装版 + 免安装版）
 推一个 `v*` 标签就会自动构建并发布 Release：
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 也可以在 Actions 页面手动触发（只构建不发布，方便先检查产物）。
