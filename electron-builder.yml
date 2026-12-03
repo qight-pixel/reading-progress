@@ -70,11 +70,19 @@ mac:
   target:
     - dmg
     - zip
+  # 产物文件名必须用纯 ASCII。
+  #
+  # 之前用的是 ${productName}（中文「学习阅读进度追踪」），
+  # 结果 GitHub Actions 的 upload-artifact@v4 会把非 ASCII 字符全剥掉，
+  # 上传到 Releases 后变成了 "-1.0.2-arm64.dmg" 这种鬼名字，
+  # 用户根本认不出哪个是哪个芯片的包。
+  # app 名字保持中文不受影响，只是下载的文件名改成英文。
+  #
   # zip 也带上架构，跟 dmg 保持一致
-  artifactName: ${productName}-${version}-${arch}-mac.${ext}
+  artifactName: ReadingProgress-${version}-${arch}-mac.${ext}
 dmg:
   # 带上架构，否则 arm64 和 x64 的包重名（CI 里两个 job 会撞车）
-  artifactName: ${productName}-${version}-${arch}.${ext}
+  artifactName: ReadingProgress-${version}-${arch}.${ext}
 win:
   icon: build/icon.ico
   target:
@@ -87,6 +95,6 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: 阅读进度记录
-  artifactName: ${productName}-${version}-setup.${ext}
+  artifactName: ReadingProgress-${version}-setup.${ext}
 portable:
-  artifactName: ${productName}-${version}-portable.${ext}
+  artifactName: ReadingProgress-${version}-portable.${ext}
