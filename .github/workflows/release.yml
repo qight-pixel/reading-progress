@@ -1,0 +1,144 @@
+name: 构建并发布
+
+# 推 tag（v1.0.1 这种）时自动构建 macOS + Windows 安装包并发到 Releases。
+# 也可以在 Actions 页面手动触发（workflow_dispatch），手动触发时不发 Release，
+# 只把产物留在 Actions 的下载区，方便先看看打得对不对。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '是否发布到 Releases'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-14
+            arch: arm64
+          - name: macOS (Intel)
+            os: macos-13
+            arch: x64
+          - name: Windows
+            os: windows-latest
+            arch: x64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      # 确认没有残留的 macOS 专属调用，避免在 Windows 上跑到才炸
+      - name: 平台无关性检查
+        run: npm run check:platform
+
+      - name: 回归测试
+        run: |
+          npm run test:pdf-flow
+          npm run test:cover-win
+          npm run test:txt
+
+      # ---------------------------------------------------------------
+      # 打包
+      #
+      # 关键点：@napi-rs/canvas 是按平台拆包的 optional dependency，
+      # 打包机的架构决定了会装哪一份。所以每次只能打「当前架构」的包，
+      # 跨架构要靠矩阵分别打（这正是上面 matrix 的意义）。
+      #
+      # electron-builder 会自动用对应的 canvas 包，
+      # 但我们 electron-builder.yml 里 extraResources 写死了几个平台包，
+      # 那些路径在 runner 上不存在会报错，所以要在打包前
+      # 动态生成一份只含当前架构的 extraResources。
+      # ---------------------------------------------------------------
+
+      - name: 准备打包配置（按当前架构裁剪 extraResources）
+        shell: bash
+        run: |
+          node scripts/prepare-build-config.cjs
+
+      - name: 打包 ${{ matrix.name }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "macos-14" ]; then
+            npx electron-vite build && npx electron-builder --mac --arm64 dmg zip --config electron-builder.build.yml
+          elif [ "${{ matrix.os }}" = "macos-13" ]; then
+            npx electron-vite build && npx electron-builder --mac --x64 dmg zip --config electron-builder.build.yml
+          else
+            npx electron-vite build && npx electron-builder --win nsis portable --x64 --config electron-builder.build.yml
+          fi
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/latest*.yml
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    name: 发布 Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: 列出产物
+        run: ls -lh artifacts
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          body: |
+            ## 下载说明
+
+            | 系统 | 芯片 | 下载 |
+            | --- | --- | --- |
+            | macOS | Apple Silicon (M 系列) | `*-arm64.dmg` |
+            | macOS | Intel | `*-x64.dmg` |
+            | Windows | x64 (绝大多数 PC) | `*-setup.exe`（安装版）/ `*-portable.exe`（免安装） |
+
+            > macOS 用户请下载对应芯片的版本，下载错了会提示「无法打开，因为无法验证开发者」。
+
+            ## 使用前须知
+
+            - 本工具**不联网**，数据只存在你自己的电脑上
+            - 只会**记录文件的路径**，不会拷贝或移动你的书
+            - 点「打开」会调用系统默认程序（macOS 用预览/Apple Books，Windows 用 WPS 等）
+
+            数据存放位置：
+            - macOS：`~/Library/Application Support/reading-progress/`
+            - Windows：`%APPDATA%\reading-progress\`
