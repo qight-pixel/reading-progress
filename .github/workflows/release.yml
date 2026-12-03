@@ -78,15 +78,20 @@ jobs:
         run: |
           node scripts/prepare-build-config.cjs
 
+      # -c.publish=never 很关键。
+      #
+      # electron-builder 看到有 tag 就想自己直接往 GitHub Releases 传，
+      # 但那需要配 token，而且三个 job 并发传同一个 Release 会打架。
+      # 真正的发布交给后面那个 publish job（用 softprops/action-gh-release）。
       - name: 打包 ${{ matrix.name }}
         shell: bash
         run: |
           if [ "${{ matrix.os }}" = "macos-14" ]; then
-            npx electron-vite build && npx electron-builder --mac dmg zip --arm64 --config electron-builder.build.yml
+            npx electron-vite build && npx electron-builder --mac dmg zip --arm64 -c.publish=never --config electron-builder.build.yml
           elif [ "${{ matrix.os }}" = "macos-13" ]; then
-            npx electron-vite build && npx electron-builder --mac dmg zip --x64 --config electron-builder.build.yml
+            npx electron-vite build && npx electron-builder --mac dmg zip --x64 -c.publish=never --config electron-builder.build.yml
           else
-            npx electron-vite build && npx electron-builder --win nsis portable --x64 --config electron-builder.build.yml
+            npx electron-vite build && npx electron-builder --win nsis portable --x64 -c.publish=never --config electron-builder.build.yml
           fi
 
       - name: 上传产物
