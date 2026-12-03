@@ -1,6 +1,6 @@
 {
   "name": "reading-progress",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "本地电子书阅读进度记录工具",
   "main": "./out/main/index.js",
   "author": "night",
