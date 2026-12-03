@@ -26,15 +26,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 两个 macOS 包都在这台 arm64 runner 上交叉编译。
+          #
+          # 为什么不用 macos-13 / macos-14？
+          # GitHub 已经下线了 Intel(x64) 的免费 macOS runner，
+          # 现在免费托管的 macOS runner 只有 arm64（macos-15 / macos-26），
+          # x64 的 Intel runner 变成要付费的 "larger runner" 了。
+          #
+          # 之前 matrix 里写的是 macos-13（Intel），
+          # 那个 job 会永远卡在 queued —— runner 根本没这个规格，
+          # 于是整个 publish job 因为 needs: build 一直不跑，
+          # Releases 页面永远是空的。
+          #
+          # electron-builder 本身支持交叉编译：
+          # 在 arm64 上打 --x64 会自动下载 Intel 版 Electron，
+          # 产物是货真价实的 x86_64。
           - name: macOS (Apple Silicon)
-            os: macos-14
-            arch: arm64
+            os: macos-15
+            target: darwin-arm64
           - name: macOS (Intel)
-            os: macos-13
-            arch: x64
+            os: macos-15
+            target: darwin-x64
           - name: Windows
             os: windows-latest
-            arch: x64
+            target: win32-x64
 
     steps:
       - uses: actions/checkout@v4
@@ -71,12 +86,15 @@ jobs:
       # 但我们 electron-builder.yml 里 extraResources 写死了几个平台包，
       # 那些路径在 runner 上不存在会报错，所以要在打包前
       # 动态生成一份只含当前架构的 extraResources。
+      #
+      # --target 还会决定只往包里塞当前平台的原生模块：
+      # 每个 .node 有 30MB+，四个平台全带上会让安装包胖一大圈。
       # ---------------------------------------------------------------
 
-      - name: 准备打包配置（按当前架构裁剪 extraResources）
+      - name: 准备打包配置（按目标平台裁剪 extraResources）
         shell: bash
         run: |
-          node scripts/prepare-build-config.cjs
+          node scripts/prepare-build-config.cjs --fetch --target=${{ matrix.target }}
 
       # --publish never 很关键。
       #
@@ -90,12 +108,11 @@ jobs:
       - name: 打包 ${{ matrix.name }}
         shell: bash
         run: |
-          if [ "${{ matrix.os }}" = "macos-14" ]; then
-            npx electron-vite build && npx electron-builder --mac dmg zip --arm64 --publish never --config electron-builder.build.yml
-          elif [ "${{ matrix.os }}" = "macos-13" ]; then
-            npx electron-vite build && npx electron-builder --mac dmg zip --x64 --publish never --config electron-builder.build.yml
+          npx electron-vite build
+          if [ "${{ matrix.target }}" = "win32-x64" ]; then
+            npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.build.yml
           else
-            npx electron-vite build && npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.build.yml
+            npx electron-builder --mac dmg zip --${{ matrix.target }} --publish never --config electron-builder.build.yml
           fi
 
       - name: 上传产物
@@ -113,6 +130,8 @@ jobs:
   publish:
     name: 发布 Release
     needs: build
+    # 只在三个平台都打包成功后才发布，
+    # 免得只出了 macOS 的包、却把「Windows 也有」写在说明里骗人。
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     runs-on: ubuntu-latest
     permissions:

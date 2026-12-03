@@ -10,7 +10,7 @@
 
 ## 下载
 
-前往 [Releases](../../releases) 页面下载。
+前往 [Releases](../../releases) 页面下载，对应你的系统和芯片挑一个：
 
 | 系统 | 芯片 | 文件 | 说明 |
 | --- | --- | --- | --- |
@@ -18,6 +18,11 @@
 | macOS | Intel | `*-x64.dmg` | 拖到「应用程序」里即可 |
 | Windows | x64（绝大多数 PC） | `*-setup.exe` | 双击安装 |
 | Windows | x64 | `*-portable.exe` | 免安装，双击即用 |
+
+**怎么确认自己的芯片？**
+- macOS：左上角  → 关于本机，看「芯片」那一行。写着 Apple M1/M2/M3/M4 就是 arm64，写着 Intel 就是 x64。
+  不确定的话点左上角  → 关于本机，按 Option 键，「芯片」会变成「处理器」。
+- Windows：`设置` → `系统` → `系统信息`，看「系统类型」。写着 x64 就是 x64（绝大多数 PC）。
 
 > **macOS 提示「无法验证开发者」？**
 > 这是因为没有做苹果的公证签名。打开 dmg 后，把图标**右键拖到「应用程序」**（不要双击），然后在「应用程序」里右键点图标选「打开」，再点「打开」即可。
@@ -82,6 +87,11 @@
 **Q：换电脑 / 换系统后数据没了？**
 封面和笔记图片的路径是相对于数据目录存的，直接拷整个 `reading-progress` 目录过去就能用。
 
+**Q：macOS 和 Windows 的数据能互通吗？**
+可以。两边用的都是同一套 JSON 格式，把一个系统的 `reading-progress` 目录整个拷到另一个系统的对应位置即可。
+注意**书本身的路径不会跟着迁移** —— 路径是按各系统的写法存的（macOS 用 `/`，Windows 用 `\`），
+换系统后书还在，但需要重新「添加」一次或者手动改路径。
+
 **Q：PDF 没有章节？**
 PDF 书签依赖文件本身带大纲结构。没有书签的 PDF 只有总页数，需要自己填章节。
 
@@ -104,7 +114,8 @@ EPUB 章节定位用的是 spine 序号，不同阅读器对「章节」的定�
 ### 环境要求
 
 - Node.js 20+
-- macOS 打包需要 Xcode Command Line Tools（`xcode-select --install`）
+- macOS 打包需要 Xcode Command Line Tools（`xcode-select --install`）——
+  macOS 版会用 Swift 编译一个 PDF 封面渲染器，Windows 版不需要
 
 ### 开发运行
 
@@ -123,20 +134,35 @@ npm run dist:win-x64     # Windows x64（安装版 + 免安装版）
 
 产物在 `release/` 目录。
 
-> 打包前会自动跑 `prepare:build-config.cjs`，
-> 把 `electron-builder.yml` 里本机没装的平台包注释掉 ——
+> 打包前会自动跑 `prepare-build-config.cjs`，
+> 按目标平台裁剪 `electron-builder.yml` 里的 extraResources ——
 > 否则 electron-builder 会因为「源路径不存在」直接报错。
+>
+> 脚本还会顺手做两件事：
+> 1. 从 npm 补装目标平台的 `@napi-rs/canvas` 原生包（装依赖时只会装当前机器的那份）
+> 2. 把其它平台的原生包从 extraResources 里剔掉 —— 每个 `.node` 有 30MB+，
+>    全塞进去会让安装包白白胖一大圈
+>
+> **三个平台的包都能在 macOS 上交叉打**：
+> `dist:mac-x64` 在 Apple Silicon 机器上跑出来的也是货真价实的 x86_64 产物。
 
 ### GitHub Actions 自动发布
 
 推一个 `v*` 标签就会自动构建并发布 Release：
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 也可以在 Actions 页面手动触发（只构建不发布，方便先检查产物）。
+
+> **macOS 的两个包是在同一台机器上交叉编译的。**
+> GitHub 现在免费托管的 macOS runner 只有 arm64，
+> Intel(x64) 的 runner 变成了要付费的 larger runner。
+> 所以两个 macOS job 都跑在 `macos-15`（arm64）上，
+> 分别用 `--arm64` 和 `--x64` 交叉编译。
+> Windows 那个 job 跑在 `windows-latest` 上。
 
 ### 数据存放位置
 
@@ -148,6 +174,8 @@ git push origin v1.0.1
 └── logs/app.log           # 排错用日志
 ```
 
+Windows 对应 `%APPDATA%\reading-progress\`，目录结构完全一样。
+
 数据文件采用「先写临时文件再 rename」的原子写入方式，写入中断不会损坏已有数据。
 
 ### 技术栈
@@ -156,7 +184,7 @@ git push origin v1.0.1
 - **pdfjs-dist**：解析 PDF 页数与书签大纲
 - **JSZip + fast-xml-parser**：解析 EPUB 的 OPF 元数据与目录
 - **@napi-rs/canvas**：渲染 PDF 封面（跨平台）
-- **PDFKit（Swift）**：macOS 上的 PDF 封面渲染兜底
+- **PDFKit（Swift）**：macOS 上的 PDF 封面渲染兜底，Windows 走 pdfjs
 - **JSON 文件存储**：零原生依赖，无需编译，备份直观
 
 ### 目录结构

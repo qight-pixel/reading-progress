@@ -7,6 +7,16 @@ files:
   - out/**/*
   - package.json
   - scripts/PDFCover.swift
+  # @napi-rs/canvas 的 JS 部分要留着（代码 import 它），
+  # 但它自己 node_modules 里那份平台原生包不能要 ——
+  # 那份是「装依赖时按当前机器平台装的」，
+  # 交叉打包时会是错的架构（比如在 arm64 上打 Intel 包，
+  # 里面塞的就是 arm64 的 .node）。
+  #
+  # 真正的原生模块由下面的 extraResources 按目标平台单独放，
+  # 代码通过绝对路径 require 它（见 src/main/canvas-native.ts）。
+  # 不排除的话每个包里会白背 30MB 用不上的 .node。
+  - '!**/@napi-rs/canvas-*/**/*'
 extraResources:
   # macOS 用的原生 PDF 渲染器（Windows 走 pdfjs）
   - from: scripts/PDFCover.swift
