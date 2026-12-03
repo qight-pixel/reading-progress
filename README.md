@@ -19,7 +19,7 @@
 | Windows | x64（绝大多数 PC） | `ReadingProgress-*-setup.exe` | 双击安装 |
 | Windows | x64 | `ReadingProgress-*-portable.exe` | 免安装，双击即用 |
 
-> macOS 用户也可以下 `.zip` 版本，解压后把 `阅读进度记录.app` 拖到「应用程序」即可。
+> macOS 用户也可以下 `.zip` 版本，解压后把 `学习阅读进度追踪.app` 拖到「应用程序」即可。
 
 **怎么确认自己的芯片？**
 - macOS：左上角  → 关于本机，看「芯片」那一行。写着 Apple M1/M2/M3/M4 就是 arm64，写着 Intel 就是 x64。
