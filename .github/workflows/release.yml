@@ -44,12 +44,15 @@ jobs:
           - name: macOS (Apple Silicon)
             os: macos-15
             target: darwin-arm64
+            arch: arm64
           - name: macOS (Intel)
             os: macos-15
             target: darwin-x64
+            arch: x64
           - name: Windows
             os: windows-latest
             target: win32-x64
+            arch: x64
 
     steps:
       - uses: actions/checkout@v4
@@ -110,9 +113,13 @@ jobs:
         run: |
           npx electron-vite build
           if [ "${{ matrix.target }}" = "win32-x64" ]; then
-            npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.build.yml
+            npx electron-builder --win nsis portable --${{ matrix.arch }} --publish never --config electron-builder.build.yml
           else
-            npx electron-builder --mac dmg zip --${{ matrix.target }} --publish never --config electron-builder.build.yml
+            # 注意：--mac 后面跟的是「产物类型」（dmg / zip），
+            # 架构要用单独的 --x64 / --arm64 标志。
+            # 写成 --mac dmg zip --darwin-x64 会被 electron-builder 当成
+            # 未知参数直接报错退出。
+            npx electron-builder --mac dmg zip --${{ matrix.arch }} --publish never --config electron-builder.build.yml
           fi
 
       - name: 上传产物
