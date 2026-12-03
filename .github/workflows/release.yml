@@ -82,9 +82,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.os }}" = "macos-14" ]; then
-            npx electron-vite build && npx electron-builder --mac --arm64 dmg zip --config electron-builder.build.yml
+            npx electron-vite build && npx electron-builder --mac dmg zip --arm64 --config electron-builder.build.yml
           elif [ "${{ matrix.os }}" = "macos-13" ]; then
-            npx electron-vite build && npx electron-builder --mac --x64 dmg zip --config electron-builder.build.yml
+            npx electron-vite build && npx electron-builder --mac dmg zip --x64 --config electron-builder.build.yml
           else
             npx electron-vite build && npx electron-builder --win nsis portable --x64 --config electron-builder.build.yml
           fi

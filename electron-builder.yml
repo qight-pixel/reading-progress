@@ -57,8 +57,11 @@ mac:
   target:
     - dmg
     - zip
+  # zip 也带上架构，跟 dmg 保持一致
+  artifactName: ${productName}-${version}-${arch}-mac.${ext}
 dmg:
-  artifactName: ${productName}-${version}.${ext}
+  # 带上架构，否则 arm64 和 x64 的包重名（CI 里两个 job 会撞车）
+  artifactName: ${productName}-${version}-${arch}.${ext}
 win:
   icon: build/icon.ico
   target:
