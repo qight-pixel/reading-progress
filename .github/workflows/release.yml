@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 两个 macOS 包都在这台 arm64 runner 上交叉编译。
+          # macOS 的两个架构（Apple Silicon 和 Intel）在同一台 runner 上交叉编译。
           #
           # 为什么不用 macos-13 / macos-14？
           # GitHub 已经下线了 Intel(x64) 的免费 macOS runner，
@@ -41,18 +41,17 @@ jobs:
           # electron-builder 本身支持交叉编译：
           # 在 arm64 上打 --x64 会自动下载 Intel 版 Electron，
           # 产物是货真价实的 x86_64。
-          - name: macOS (Apple Silicon)
+          #
+          # 为什么不在 matrix 里开两个 macOS job？
+          # 免费 macOS runner 的并发很紧张，排队经常要等十几分钟，
+          # 有时候干脆排到超时。合成一个 job 顺序打两次，
+          # 只占一个 runner，稳得多。
+          - name: macOS
             os: macos-15
-            target: darwin-arm64
-            arch: arm64
-          - name: macOS (Intel)
-            os: macos-15
-            target: darwin-x64
-            arch: x64
+            target: darwin
           - name: Windows
             os: windows-latest
-            target: win32-x64
-            arch: x64
+            target: win32
 
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +82,7 @@ jobs:
       #
       # 关键点：@napi-rs/canvas 是按平台拆包的 optional dependency，
       # 打包机的架构决定了会装哪一份。所以每次只能打「当前架构」的包，
-      # 跨架构要靠矩阵分别打（这正是上面 matrix 的意义）。
+      # 跨架构要分开打。
       #
       # electron-builder 会自动用对应的 canvas 包，
       # 但我们 electron-builder.yml 里 extraResources 写死了几个平台包，
@@ -94,33 +93,46 @@ jobs:
       # 每个 .node 有 30MB+，四个平台全带上会让安装包胖一大圈。
       # ---------------------------------------------------------------
 
-      - name: 准备打包配置（按目标平台裁剪 extraResources）
+      # macOS：Apple Silicon 和 Intel 各打一遍。
+      #
+      # 注意 --mac 后面跟的是「产物类型」（dmg / zip），
+      # 架构要用单独的 --x64 / --arm64 标志。
+      # 写成 --mac dmg zip --darwin-x64 会被 electron-builder 当成
+      # 未知参数直接报错退出。
+      - name: 打包 macOS (Apple Silicon)
+        if: matrix.target == 'darwin'
         shell: bash
         run: |
-          node scripts/prepare-build-config.cjs --fetch --target=${{ matrix.target }}
+          node scripts/prepare-build-config.cjs --fetch --target=darwin-arm64
+          npx electron-vite build
+          npx electron-builder --mac dmg zip --arm64 --publish never --config electron-builder.build.yml
+
+      - name: 打包 macOS (Intel)
+        if: matrix.target == 'darwin'
+        shell: bash
+        run: |
+          node scripts/prepare-build-config.cjs --fetch --target=darwin-x64
+          npx electron-vite build
+          npx electron-builder --mac dmg zip --x64 --publish never --config electron-builder.build.yml
+
+      # Windows：x64（绝大多数 PC）
+      - name: 打包 Windows
+        if: matrix.target == 'win32'
+        shell: bash
+        run: |
+          node scripts/prepare-build-config.cjs --fetch --target=win32-x64
+          npx electron-vite build
+          npx electron-builder --win nsis portable --x64 --publish never --config electron-builder.build.yml
 
       # --publish never 很关键。
       #
       # electron-builder 看到有 tag 就想自己直接往 GitHub Releases 传，
-      # 但那需要配 token，而且三个 job 并发传同一个 Release 会打架。
+      # 但那需要配 token，而且多个 job 并发传同一个 Release 会打架。
       # 真正的发布交给后面那个 publish job（用 softprops/action-gh-release）。
       #
       # 注意必须写 --publish never，不能写 -c.publish=never ——
       # 后者会把 "never" 当成发布器名字，
       # 然后报 "Cannot find module 'electron-publisher-never'"。
-      - name: 打包 ${{ matrix.name }}
-        shell: bash
-        run: |
-          npx electron-vite build
-          if [ "${{ matrix.target }}" = "win32-x64" ]; then
-            npx electron-builder --win nsis portable --${{ matrix.arch }} --publish never --config electron-builder.build.yml
-          else
-            # 注意：--mac 后面跟的是「产物类型」（dmg / zip），
-            # 架构要用单独的 --x64 / --arm64 标志。
-            # 写成 --mac dmg zip --darwin-x64 会被 electron-builder 当成
-            # 未知参数直接报错退出。
-            npx electron-builder --mac dmg zip --${{ matrix.arch }} --publish never --config electron-builder.build.yml
-          fi
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
@@ -137,7 +149,7 @@ jobs:
   publish:
     name: 发布 Release
     needs: build
-    # 只在三个平台都打包成功后才发布，
+    # 只在所有平台都打包成功后才发布，
     # 免得只出了 macOS 的包、却把「Windows 也有」写在说明里骗人。
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     runs-on: ubuntu-latest
